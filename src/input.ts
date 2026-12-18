@@ -8,6 +8,23 @@ export class Input {
    *  double-tap never coalesces into a single swat on slow frames */
   private actionQueue: number[] = [];
   enabled = false;
+  private touchX = 0;
+  private touchZ = 0;
+  private sneakHeld = false;
+
+  setSneak(v: boolean): void {
+    this.sneakHeld = v;
+  }
+
+  /** virtual stick / button input from touch devices */
+  setTouch(x: number, z: number): void {
+    this.touchX = x;
+    this.touchZ = z;
+  }
+
+  queueJump(): void {
+    this.jumpQueued = true;
+  }
 
   attach(): void {
     window.addEventListener('keydown', this.onKeyDown);
@@ -65,10 +82,14 @@ export class Input {
     return this.actionQueue.length;
   }
 
-  /** Raw axes; -1..1. Forward is +z (away from the camera). */
+  /** Raw axes; -1..1. Forward is +z (away from the camera). The virtual
+   *  stick wins over keys while it is deflected. */
   axes(): { x: number; z: number } {
     let x = 0;
     let z = 0;
+    if (Math.hypot(this.touchX, this.touchZ) > 0.12) {
+      return { x: this.touchX, z: this.touchZ };
+    }
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) z += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) z -= 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) x -= 1;
@@ -77,7 +98,7 @@ export class Input {
   }
 
   get sneak(): boolean {
-    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    return this.sneakHeld || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
   }
 }
 

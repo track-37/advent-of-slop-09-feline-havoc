@@ -294,6 +294,82 @@ window.addEventListener(
   { once: true },
 );
 
+// --- touch controls (coarse pointers only) ------------------------------------
+const coarse = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (coarse) {
+  const ui = document.createElement('div');
+  ui.style.cssText =
+    'position:fixed;inset:0;z-index:19;pointer-events:none;font-family:system-ui,sans-serif;';
+  ui.innerHTML = `
+    <div id="stick" style="position:absolute;left:22px;bottom:26px;width:128px;height:128px;border-radius:50%;background:rgba(26,20,16,0.55);border:2px solid rgba(217,169,47,0.35);pointer-events:auto;touch-action:none;">
+      <div id="knob" style="position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(217,169,47,0.75);"></div>
+    </div>
+    <button id="act" style="position:absolute;right:26px;bottom:34px;width:92px;height:92px;border-radius:50%;border:2px solid rgba(217,169,47,0.4);background:rgba(184,35,47,0.85);color:#f6ecd6;font:700 1rem system-ui;pointer-events:auto;touch-action:none;">swat</button>
+    <button id="jmp" style="position:absolute;right:44px;bottom:140px;width:72px;height:72px;border-radius:50%;border:2px solid rgba(217,169,47,0.4);background:rgba(26,20,16,0.7);color:#f0e6d2;font:700 0.85rem system-ui;pointer-events:auto;touch-action:none;">jump</button>
+    <button id="snk" style="position:absolute;right:132px;bottom:44px;width:60px;height:60px;border-radius:50%;border:2px solid rgba(217,169,47,0.4);background:rgba(26,20,16,0.7);color:#f0e6d2;font:700 0.75rem system-ui;pointer-events:auto;touch-action:none;">sneak</button>`;
+  container.appendChild(ui);
+
+  const stickEl = ui.querySelector<HTMLElement>('#stick');
+  const knobEl = ui.querySelector<HTMLElement>('#knob');
+  if (stickEl !== null && knobEl !== null) {
+    let stickId = -1;
+    const moveStick = (e: PointerEvent): void => {
+      const r = stickEl.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const rad = r.width / 2;
+      let dx = (e.clientX - cx) / rad;
+      let dy = (e.clientY - cy) / rad;
+      const m = Math.hypot(dx, dy);
+      if (m > 1) {
+        dx /= m;
+        dy /= m;
+      }
+      input.setTouch(dx, -dy);
+      knobEl.style.transform = `translate(${dx * rad * 0.55}px, ${dy * rad * 0.55}px)`;
+    };
+    const endStick = (e: PointerEvent): void => {
+      if (e.pointerId !== stickId) return;
+      stickId = -1;
+      input.setTouch(0, 0);
+      knobEl.style.transform = '';
+    };
+    stickEl.addEventListener('pointerdown', (e) => {
+      stickId = e.pointerId;
+      try {
+        stickEl.setPointerCapture(e.pointerId);
+      } catch {
+        // inactive pointer
+      }
+      moveStick(e);
+    });
+    stickEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId === stickId) moveStick(e);
+    });
+    stickEl.addEventListener('pointerup', endStick);
+    stickEl.addEventListener('pointercancel', endStick);
+  }
+
+  const actEl = ui.querySelector<HTMLButtonElement>('#act');
+  const jmpEl = ui.querySelector<HTMLButtonElement>('#jmp');
+  const snkEl = ui.querySelector<HTMLButtonElement>('#snk');
+  actEl?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    input.queueAction();
+  });
+  jmpEl?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    input.queueJump();
+  });
+  snkEl?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    input.setSneak(true);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+    snkEl?.addEventListener(ev, () => input.setSneak(false));
+  }
+}
+
 // --- resize ---------------------------------------------------------------------------
 function resize(): void {
   const w = container.clientWidth;
@@ -311,6 +387,7 @@ window.visualViewport?.addEventListener('resize', resize);
 
 // --- HUD ------------------------------------------------------------------------
 const hud = document.createElement('div');
+hud.id = 'hud';
 hud.style.cssText = [
   'position:fixed;top:10px;left:10px;z-index:20;',
   'background:rgba(26,20,16,0.85);border:1px solid rgba(217,169,47,0.25);border-radius:8px;',
@@ -318,6 +395,10 @@ hud.style.cssText = [
   'letter-spacing:0.02em;pointer-events:none;',
 ].join('');
 container.appendChild(hud);
+// on narrow screens the badge nav spans the full width: drop the HUD below it
+const hudStyle = document.createElement('style');
+hudStyle.textContent = '@media (max-width: 700px) { #hud { top: 48px; } }';
+container.appendChild(hudStyle);
 let hudLast = '';
 let prevTime = 300;
 function playEvent(e: string): void {
