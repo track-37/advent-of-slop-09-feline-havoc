@@ -294,6 +294,21 @@ window.addEventListener(
   { once: true },
 );
 
+// --- hint pill ("cat instinct") --------------------------------------------------
+const hintBtn = document.createElement('button');
+hintBtn.textContent = 'sniff · H';
+hintBtn.style.cssText = [
+  'position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:19;',
+  'padding:0.3rem 0.9rem;border-radius:999px;border:1px solid rgba(217,169,47,0.35);',
+  'background:rgba(26,20,16,0.8);color:#e2ab2f;font:700 0.75rem/1.2 system-ui,sans-serif;',
+  'cursor:pointer;touch-action:none;',
+].join('');
+hintBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  input.queueHint();
+});
+container.appendChild(hintBtn);
+
 // --- touch controls (coarse pointers only) ------------------------------------
 const coarse = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (coarse) {
@@ -422,7 +437,7 @@ function fmtClock(t: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 function updateHud(): void {
-  const total = objects.score + escape.bonus;
+  const total = Math.max(0, objects.score + escape.bonus);
   const combo = objects.comboT > 0 && objects.comboMult > 1 ? ` ×${objects.comboMult}` : '';
   const s = `⏱ ${fmtClock(escape.timeLeft)} · ${objects.knocked}/${objects.ornaments.length}${combo} · score ${total}`;
   if (s !== hudLast) {
@@ -486,7 +501,7 @@ function showEnding(): void {
   if (endShown || escape.ended === null) return;
   endShown = true;
   const win = escape.ended === 'win';
-  const total = objects.score + escape.bonus;
+  const total = Math.max(0, objects.score + escape.bonus);
   endOverlay.innerHTML = `
     <div style="max-width:32rem;margin:1rem;padding:1.6rem 1.8rem;background:rgba(26,20,16,0.95);
                 border:1px solid rgba(217,169,47,0.25);border-radius:12px;text-align:center;">
@@ -546,6 +561,11 @@ function frame(now: number): void {
     objects.setTargetHighlight(target);
     if (cat.pounceT > 0) objects.midAirBat(cat.pos, cat.facing);
     objects.update(dt);
+    if (started && escape.ended === null && input.consumeHint()) {
+      escape.hint();
+      escape.bonus -= 10; // instinct is not free
+      sound.sniff();
+    }
     for (const e of objects.events.splice(0)) playEvent(e);
     for (const e of escape.events.splice(0)) playEvent(e);
     const tl = escape.timeLeft;

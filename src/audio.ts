@@ -204,6 +204,14 @@ export class Sound {
     lfo.stop(t + 1.1);
   }
 
+  /** a sniff: two quick breathy bursts */
+  sniff(): void {
+    if (!this.ready()) return;
+    const t = this.now;
+    this.noise(0.06, 0.07, t, 'highpass', 1400);
+    this.noise(0.05, 0.09, t + 0.13, 'highpass', 1800);
+  }
+
   /** the humans' world intruding: car door (60 s), footsteps (30 s), door (10 s) */
   cue(which: 'car' | 'steps' | 'door'): void {
     if (!this.ready()) return;

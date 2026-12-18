@@ -35,12 +35,17 @@ export class Escape {
   bonus = 0;
   /** sound events, drained by main each frame */
   readonly events: string[] = [];
+  /** "cat instinct": seconds of highlight left on the next goal */
+  hintT = 0;
+  private readonly barMat: THREE.MeshLambertMaterial;
+  private readonly fishMats: THREE.MeshLambertMaterial[] = [];
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
 
     // drop bar across the door, resting on two brass pegs
     const barMat = new THREE.MeshLambertMaterial({ color: 0x6e4a2c });
+    this.barMat = barMat;
     this.bar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 3.4), barMat);
     this.bar.position.copy(BAR_HOME);
     this.bar.castShadow = true;
@@ -74,6 +79,8 @@ export class Escape {
     this.fish.position.copy(FISH_HOME);
     this.fish.traverse((o) => {
       o.castShadow = true;
+      const m = o as THREE.Mesh;
+      if (m.isMesh === true) this.fishMats.push(m.material as THREE.MeshLambertMaterial);
     });
     this.group.add(this.fish);
 
@@ -147,7 +154,26 @@ export class Escape {
     return 'dropped';
   }
 
+  /** "cat instinct": glow the next goal for a few seconds */
+  hint(): void {
+    this.hintT = 3;
+  }
+
+  private setGoalGlow(on: boolean): void {
+    const glow = 0x3a2c0c;
+    // one goal at a time: the bar while it stands, the fish once it does not
+    const barOn = on && this.barState === 'pegged';
+    const fishOn = on && this.barState !== 'pegged' && !this.fishTaken;
+    this.barMat.emissive.setHex(barOn ? glow : 0x000000);
+    for (const m of this.fishMats) m.emissive.setHex(fishOn ? glow : 0x000000);
+  }
+
   update(dt: number, cat: Cat, world: VoxelWorld, started: boolean): void {
+    if (this.hintT > 0) {
+      this.setGoalGlow(true);
+      this.hintT -= dt;
+      if (this.hintT <= 0) this.setGoalGlow(false);
+    }
     if (this.ended !== null) return;
 
     // the clock

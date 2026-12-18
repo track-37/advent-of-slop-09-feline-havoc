@@ -26,6 +26,18 @@ export class Input {
     this.jumpQueued = true;
   }
 
+  private hintQueued = false;
+
+  queueHint(): void {
+    this.hintQueued = true;
+  }
+
+  consumeHint(): boolean {
+    const h = this.hintQueued;
+    this.hintQueued = false;
+    return h;
+  }
+
   attach(): void {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -46,6 +58,7 @@ export class Input {
     if (isGameKey(e.code)) e.preventDefault();
     this.keys.add(e.code);
     if (e.code === 'Space') this.jumpQueued = true;
+    if (e.code === 'KeyH') this.hintQueued = true;
     if (e.code === 'KeyE' || e.code === 'KeyF') {
       if (this.actionQueue.length < 4) this.actionQueue.push(e.timeStamp);
     }
