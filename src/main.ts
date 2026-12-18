@@ -10,6 +10,7 @@ import { Input } from './input';
 import { buildChunkGeometry } from './mesher';
 import { Objects } from './objects';
 import { Escape } from './escape';
+import { Sound } from './audio';
 import { VoxelWorld } from './world';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -105,6 +106,7 @@ scene.add(buildDecor(scene));
 
 const objects = new Objects(scene);
 const escape = new Escape(scene);
+const sound = new Sound();
 
 // --- lights -------------------------------------------------------------------
 const hemi = new THREE.HemisphereLight(0x5a6b8f, 0x6b4a2c, 1.0);
@@ -270,6 +272,7 @@ function begin(): void {
   if (started) return;
   started = true;
   input.enabled = true;
+  sound.unlock();
   overlay.style.opacity = '0';
   overlay.style.pointerEvents = 'none';
   window.setTimeout(() => {
@@ -282,6 +285,14 @@ overlay.addEventListener('pointerdown', begin);
 window.addEventListener('keydown', (e) => {
   if (!started && (e.code === 'Space' || e.code === 'Enter')) begin();
 });
+// any first gesture unlocks audio, even before the button
+window.addEventListener(
+  'pointerdown',
+  () => {
+    sound.unlock();
+  },
+  { once: true },
+);
 
 // --- resize ---------------------------------------------------------------------------
 function resize(): void {
@@ -308,6 +319,22 @@ hud.style.cssText = [
 ].join('');
 container.appendChild(hud);
 let hudLast = '';
+let prevTime = 300;
+function playEvent(e: string): void {
+  if (e === 'tick') sound.tick();
+  else if (e === 'shatter') sound.shatter();
+  else if (e === 'creak') sound.creak();
+  else if (e === 'thudBig') sound.thudBig();
+  else if (e === 'win') sound.fanfare();
+  else if (e === 'timeout') {
+    sound.cue('door');
+    sound.thudBig();
+  } else if (e.startsWith('knock:')) sound.whoosh();
+  else if (e.startsWith('bounce:')) {
+    const kind = e.slice(7) as 'glass' | 'wood' | 'gold';
+    if (kind !== 'glass') sound.bounce(kind);
+  }
+}
 function fmtClock(t: number): string {
   const m = Math.floor(t / 60);
   const s = Math.floor(t % 60);
@@ -315,7 +342,8 @@ function fmtClock(t: number): string {
 }
 function updateHud(): void {
   const total = objects.score + escape.bonus;
-  const s = `⏱ ${fmtClock(escape.timeLeft)} · ${objects.knocked}/${objects.ornaments.length} · score ${total}`;
+  const combo = objects.comboT > 0 && objects.comboMult > 1 ? ` ×${objects.comboMult}` : '';
+  const s = `⏱ ${fmtClock(escape.timeLeft)} · ${objects.knocked}/${objects.ornaments.length}${combo} · score ${total}`;
   if (s !== hudLast) {
     hudLast = s;
     hud.textContent = s;
@@ -342,7 +370,8 @@ function nearestResting(objects: Objects, head: THREE.Vector3) {
 function doAction(): void {
   const head = objects.headPos(cat.pos, cat.facing, new THREE.Vector3());
   if (escape.carried !== null) {
-    escape.carryAction(cat);
+    const r = escape.carryAction(cat);
+    if (r === 'stashed') sound.purr();
     return;
   }
   const target = objects.findTarget(cat.pos, cat.facing);
@@ -361,6 +390,7 @@ function doAction(): void {
     return;
   }
   cat.pounce();
+  sound.whoosh();
 }
 
 // --- ending card -------------------------------------------------------------------
@@ -435,6 +465,14 @@ function frame(now: number): void {
     objects.setTargetHighlight(target);
     if (cat.pounceT > 0) objects.midAirBat(cat.pos, cat.facing);
     objects.update(dt);
+    for (const e of objects.events.splice(0)) playEvent(e);
+    for (const e of escape.events.splice(0)) playEvent(e);
+    const tl = escape.timeLeft;
+    if (prevTime > 60 && tl <= 60) sound.cue('car');
+    if (prevTime > 30 && tl <= 30) sound.cue('steps');
+    if (prevTime > 10 && tl <= 10) sound.cue('door');
+    prevTime = tl;
+    sound.updateMusic(Math.min(2, Math.floor(objects.knocked / 6) + (objects.comboMult > 1 ? 1 : 0)));
     updateHud();
     showEnding();
 

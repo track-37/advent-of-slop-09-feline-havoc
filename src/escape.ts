@@ -33,6 +33,8 @@ export class Escape {
   ended: Ending = null;
   /** score added by the escape itself (bar, fish, stash) */
   bonus = 0;
+  /** sound events, drained by main each frame */
+  readonly events: string[] = [];
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
@@ -110,6 +112,7 @@ export class Escape {
     if (this.barState !== 'pegged') return;
     this.barState = 'falling';
     this.barVel.set(-Math.sin(facing) * 0.6, 0.2, -Math.cos(facing) * 0.6);
+    this.events.push('creak');
   }
 
   headPos(cat: Cat, out: THREE.Vector3): THREE.Vector3 {
@@ -152,6 +155,7 @@ export class Escape {
       this.timeLeft = Math.max(0, this.timeLeft - dt);
       if (this.timeLeft <= 0) {
         this.ended = 'timeout';
+        this.events.push('timeout');
         return;
       }
     }
@@ -165,6 +169,7 @@ export class Escape {
         this.barState = 'dropped';
         this.doorOpen = true;
         this.bonus += 50;
+        this.events.push('thudBig');
         // the door itself comes down: swap its voxels for air
         for (let y = 1; y <= 6; y++)
           for (let z = 12; z <= 14; z++) world.set(21, y, z, Block.Air);
@@ -189,6 +194,7 @@ export class Escape {
         this.fish.visible = false;
         this.bonus += 200 + Math.floor(this.timeLeft) * 2;
         this.ended = 'win';
+        this.events.push('win');
       }
     }
   }

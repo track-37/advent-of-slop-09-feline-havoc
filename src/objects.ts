@@ -68,6 +68,10 @@ export class Objects {
   knocked = 0;
   /** set when the player bats a falling ornament mid-air */
   midAirSwats = 0;
+  /** sound events, drained by main each frame */
+  readonly events: string[] = [];
+  comboMult = 1;
+  comboT = 0;
   private target: Ornament | null = null;
   private highlight: THREE.MeshLambertMaterial | null = null;
 
@@ -146,6 +150,7 @@ export class Objects {
       target.state = 'wobble';
       target.wobbleT = 0;
       target.wobbles = 1;
+      this.events.push('tick');
       return 'wobble';
     }
     // swatting a wobbling ornament knocks it off
@@ -158,7 +163,11 @@ export class Objects {
     o.vel.set(Math.sin(facing) * speed, 0.6, Math.cos(facing) * speed);
     o.spin.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
     this.knocked++;
-    this.score += o.points; // scored once, at the moment of the knock
+    // chained knocks within three seconds stack a multiplier, up to x5
+    this.comboMult = this.comboT > 0 ? Math.min(5, this.comboMult + 1) : 1;
+    this.comboT = 3;
+    this.score += o.points * this.comboMult;
+    this.events.push(`knock:${o.kind}`);
   }
 
   /** Pounce bat: knock any falling ornament near the head away mid-air. */
@@ -176,6 +185,10 @@ export class Objects {
   }
 
   update(dt: number): void {
+    if (this.comboT > 0) {
+      this.comboT -= dt;
+      if (this.comboT <= 0) this.comboMult = 1;
+    }
     // ornaments
     for (const o of this.ornaments) {
       if (o.state === 'carried' || o.state === 'shattered') continue;
@@ -215,6 +228,7 @@ export class Objects {
             o.vel.x *= 0.6;
             o.vel.z *= 0.6;
             o.spin.multiplyScalar(0.5);
+            this.events.push(`bounce:${o.kind}`);
           } else {
             o.state = 'rest';
             o.vel.set(0, 0, 0);
@@ -256,6 +270,7 @@ export class Objects {
   private shatter(o: Ornament): void {
     o.state = 'shattered';
     o.mesh.visible = false;
+    this.events.push('shatter');
     const color = o.mat.color.getHex();
     for (let i = 0; i < 10; i++) {
       const mat = this.shardMat.clone();
