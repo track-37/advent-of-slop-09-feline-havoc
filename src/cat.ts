@@ -49,7 +49,8 @@ export interface CatState {
 const WALK = 2.3;
 const SNEAK = 1.05;
 const GRAVITY = 22;
-const JUMP_V = 7.4;
+// double-height jump (user ask): height = v^2 / 2g = 2.49 blocks
+const JUMP_V = 10.46;
 const COYOTE = 0.1;
 const JUMP_BUFFER = 0.14;
 
