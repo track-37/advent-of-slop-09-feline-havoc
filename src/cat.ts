@@ -70,6 +70,9 @@ export class Cat {
   pos = new THREE.Vector3(11.5, 1.0, 9.5);
   vel = new THREE.Vector3();
   grounded = true;
+  /** pounce state: lunge window and cooldown */
+  pounceT = 0;
+  pounceCd = 0;
   facing = Math.PI; // face the room (south) at spawn
   private gait = 0;
   private coyote = 0;
@@ -211,7 +214,20 @@ export class Cat {
     }
   }
 
+  /** A lunge: horizontal burst, small hop if grounded. Returns false on cooldown. */
+  pounce(): boolean {
+    if (this.pounceCd > 0) return false;
+    this.pounceCd = 0.7;
+    this.pounceT = 0.35;
+    this.vel.x += Math.sin(this.facing) * 4.2;
+    this.vel.z += Math.cos(this.facing) * 4.2;
+    if (this.grounded) this.vel.y += 2.0;
+    return true;
+  }
+
   update(dt: number, input: CatInput, world: VoxelWorld, cameraYaw: number): void {
+    this.pounceT = Math.max(0, this.pounceT - dt);
+    this.pounceCd = Math.max(0, this.pounceCd - dt);
     // --- desired velocity, camera-relative ---
     const sin = Math.sin(cameraYaw);
     const cos = Math.cos(cameraYaw);
@@ -276,13 +292,15 @@ export class Cat {
     const moving = hSpeed > 0.15;
     this.gait += dt * (2.2 + hSpeed * 2.6);
 
-    // legs: pace gait on the ground, tuck/spread in the air
+    // legs: pace gait on the ground, tuck/spread in the air, reach on a pounce
     const amp = Math.min(1, hSpeed / WALK) * 0.55;
     for (let i = 0; i < 4; i++) {
       const leg = this.legs[i];
       if (leg === undefined) continue;
       let target: number;
-      if (!this.grounded) {
+      if (this.pounceT > 0) {
+        target = i < 2 ? -1.25 : 0.75; // front paws reach, back paws trail
+      } else if (!this.grounded) {
         target = i < 2 ? -0.85 : 0.65; // tuck front, trail back
         if (this.vel.y < -4) target = i < 2 ? -0.5 : 0.45; // falling: spread
       } else if (moving) {

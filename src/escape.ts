@@ -1,0 +1,199 @@
+// The escape: a drop-bar across the kitchen door, the fish on the counter,
+// a cardboard stash box by the sofa, and the five-minute clock. Knocking the
+// bar off drops the door; reaching the fish wins; the clock running out is
+// the humans coming home.
+
+import * as THREE from 'three';
+import type { VoxelWorld } from './world';
+import { Block } from './blocks';
+import type { Cat } from './cat';
+
+export type Ending = null | 'win' | 'timeout';
+
+const BAR_HOME = new THREE.Vector3(20.15, 3.0, 13.5);
+const FISH_HOME = new THREE.Vector3(28, 4.25, 13);
+const STASH = new THREE.Vector3(6.5, 1.0, 12.5);
+
+export class Escape {
+  readonly group = new THREE.Group();
+  private readonly bar: THREE.Mesh;
+  private readonly barVel = new THREE.Vector3();
+  barState: 'pegged' | 'falling' | 'dropped' = 'pegged';
+  doorOpen = false;
+
+  private readonly fish: THREE.Group;
+  fishTaken = false;
+
+  private readonly stashBox: THREE.Group;
+  private stashCount = 0;
+
+  carried: { mesh: THREE.Object3D; points: number; name: string } | null = null;
+
+  timeLeft = 300;
+  ended: Ending = null;
+  /** score added by the escape itself (bar, fish, stash) */
+  bonus = 0;
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.group);
+
+    // drop bar across the door, resting on two brass pegs
+    const barMat = new THREE.MeshLambertMaterial({ color: 0x6e4a2c });
+    this.bar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 3.4), barMat);
+    this.bar.position.copy(BAR_HOME);
+    this.bar.castShadow = true;
+    this.group.add(this.bar);
+    const pegMat = new THREE.MeshLambertMaterial({ color: 0xb8963a });
+    for (const z of [12.2, 14.8]) {
+      const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6), pegMat);
+      peg.position.set(20.15, 2.6, z);
+      this.group.add(peg);
+    }
+
+    // the fish: a whole one, on a plate, on the counter
+    this.fish = new THREE.Group();
+    const fishMat = new THREE.MeshLambertMaterial({ color: 0x8fb8c9 });
+    const bellyMat = new THREE.MeshLambertMaterial({ color: 0xd8e6ea });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.16, 0.2), fishMat);
+    this.fish.add(body);
+    const belly = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.08, 0.16), bellyMat);
+    belly.position.y = -0.06;
+    this.fish.add(belly);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.04), fishMat);
+    tail.position.set(-0.32, 0.02, 0);
+    tail.rotation.z = 0.5;
+    this.fish.add(tail);
+    const plate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.36, 0.05, 12),
+      new THREE.MeshLambertMaterial({ color: 0xf0ead8 }),
+    );
+    plate.position.y = -0.12;
+    this.fish.add(plate);
+    this.fish.position.copy(FISH_HOME);
+    this.fish.traverse((o) => {
+      o.castShadow = true;
+    });
+    this.group.add(this.fish);
+
+    // cardboard stash box by the sofa
+    this.stashBox = new THREE.Group();
+    const cardMat = new THREE.MeshLambertMaterial({ color: 0xb08d57 });
+    const bottom = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 0.9), cardMat);
+    bottom.position.y = 0.03;
+    this.stashBox.add(bottom);
+    const wallGeoX = new THREE.BoxGeometry(0.06, 0.5, 0.9);
+    const wallGeoZ = new THREE.BoxGeometry(1.2, 0.5, 0.06);
+    for (const [geo, x, z] of [
+      [wallGeoX, -0.57, 0],
+      [wallGeoX, 0.57, 0],
+      [wallGeoZ, 0, -0.42],
+      [wallGeoZ, 0, 0.42],
+    ] as const) {
+      const w = new THREE.Mesh(geo, cardMat);
+      w.position.set(x, 0.28, z);
+      this.stashBox.add(w);
+    }
+    this.stashBox.position.copy(STASH);
+    this.stashBox.traverse((o) => {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    });
+    this.group.add(this.stashBox);
+  }
+
+  /** Is the bar within a cat's reach of the head? */
+  barTargetable(head: THREE.Vector3): boolean {
+    return this.barState === 'pegged' && this.bar.position.distanceTo(head) < 1.0;
+  }
+
+  swatBar(facing: number): void {
+    if (this.barState !== 'pegged') return;
+    this.barState = 'falling';
+    this.barVel.set(-Math.sin(facing) * 0.6, 0.2, -Math.cos(facing) * 0.6);
+  }
+
+  headPos(cat: Cat, out: THREE.Vector3): THREE.Vector3 {
+    out.set(
+      cat.pos.x + Math.sin(cat.facing) * 0.3,
+      cat.pos.y + 0.5,
+      cat.pos.z + Math.cos(cat.facing) * 0.3,
+    );
+    return out;
+  }
+
+  /** Action press while carrying: stash at the box, or drop at the feet. */
+  carryAction(cat: Cat): 'stashed' | 'dropped' | null {
+    if (this.carried === null) return null;
+    const d = this.stashBox.position.distanceTo(new THREE.Vector3(cat.pos.x, 1, cat.pos.z));
+    const mesh = this.carried.mesh;
+    if (d < 1.4) {
+      this.bonus += this.carried.points * 2;
+      this.stashCount++;
+      mesh.position.set(
+        STASH.x + (Math.random() - 0.5) * 0.7,
+        1.35 + this.stashCount * 0.05,
+        STASH.z + (Math.random() - 0.5) * 0.5,
+      );
+      mesh.rotation.set(0, Math.random() * Math.PI, 0);
+      this.carried = null;
+      return 'stashed';
+    }
+    mesh.position.set(cat.pos.x + Math.sin(cat.facing) * 0.4, 1.13, cat.pos.z + Math.cos(cat.facing) * 0.4);
+    mesh.rotation.set(0, Math.random() * Math.PI, 0);
+    this.carried = null;
+    return 'dropped';
+  }
+
+  update(dt: number, cat: Cat, world: VoxelWorld, started: boolean): void {
+    if (this.ended !== null) return;
+
+    // the clock
+    if (started) {
+      this.timeLeft = Math.max(0, this.timeLeft - dt);
+      if (this.timeLeft <= 0) {
+        this.ended = 'timeout';
+        return;
+      }
+    }
+
+    // the bar
+    if (this.barState === 'falling') {
+      this.barVel.y -= 18 * dt;
+      this.bar.position.addScaledVector(this.barVel, dt);
+      if (this.bar.position.y <= 1.15) {
+        this.bar.position.y = 1.15;
+        this.barState = 'dropped';
+        this.doorOpen = true;
+        this.bonus += 50;
+        // the door itself comes down: swap its voxels for air
+        for (let y = 1; y <= 6; y++)
+          for (let z = 12; z <= 14; z++) world.set(21, y, z, Block.Air);
+      }
+    }
+
+    // carried item rides in the mouth
+    if (this.carried !== null) {
+      const m = this.carried.mesh;
+      m.position.set(
+        cat.pos.x + Math.sin(cat.facing) * 0.34,
+        cat.pos.y + 0.52,
+        cat.pos.z + Math.cos(cat.facing) * 0.34,
+      );
+    }
+
+    // the fish: touch it and the run is won
+    if (!this.fishTaken) {
+      const head = this.headPos(cat, new THREE.Vector3());
+      if (head.distanceTo(this.fish.position) < 0.95) {
+        this.fishTaken = true;
+        this.fish.visible = false;
+        this.bonus += 200 + Math.floor(this.timeLeft) * 2;
+        this.ended = 'win';
+      }
+    }
+  }
+
+  get stashed(): number {
+    return this.stashCount;
+  }
+}

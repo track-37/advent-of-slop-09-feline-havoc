@@ -8,6 +8,8 @@ import { Cat } from './cat';
 import type { CatInput } from './cat';
 import { Input } from './input';
 import { buildChunkGeometry } from './mesher';
+import { Objects } from './objects';
+import { Escape } from './escape';
 import { VoxelWorld } from './world';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -101,6 +103,9 @@ world.dirty.clear();
 
 scene.add(buildDecor(scene));
 
+const objects = new Objects(scene);
+const escape = new Escape(scene);
+
 // --- lights -------------------------------------------------------------------
 const hemi = new THREE.HemisphereLight(0x5a6b8f, 0x6b4a2c, 1.0);
 scene.add(hemi);
@@ -129,6 +134,11 @@ const lampLight = new THREE.PointLight(0xffb066, 30, 15, 2);
 lampLight.position.set(11, 7.3, 8.5);
 scene.add(lampLight);
 
+// the kitchen gets its own pendant so the fish is visible from the doorway
+const kitchenLight = new THREE.PointLight(0xffc080, 14, 11, 2);
+kitchenLight.position.set(26, 7.2, 13.5);
+scene.add(kitchenLight);
+
 // --- cat + input ---------------------------------------------------------------
 const cat = new Cat();
 cat.pos.set(12, 1, 6.8); // north of the coffee table, open rug
@@ -149,10 +159,12 @@ const camPos = new THREE.Vector3();
 let dragging = false;
 let lastPX = 0;
 let lastPY = 0;
+let downPX = 0;
+let downPY = 0;
 canvas.addEventListener('pointerdown', (e) => {
   dragging = true;
-  lastPX = e.clientX;
-  lastPY = e.clientY;
+  lastPX = downPX = e.clientX;
+  lastPY = downPY = e.clientY;
   try {
     canvas.setPointerCapture(e.pointerId);
   } catch {
@@ -169,7 +181,9 @@ canvas.addEventListener('pointermove', (e) => {
   camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.004, 0.12, 1.25);
   userOrbitAt = elapsed;
 });
-const endDrag = (): void => {
+const endDrag = (e: PointerEvent): void => {
+  // a tap that did not travel is an action press (swat / pounce)
+  if (dragging && Math.hypot(e.clientX - downPX, e.clientY - downPY) < 6) input.queueAction();
   dragging = false;
 };
 canvas.addEventListener('pointerup', endDrag);
@@ -284,6 +298,108 @@ new ResizeObserver(resize).observe(container);
 window.addEventListener('resize', resize);
 window.visualViewport?.addEventListener('resize', resize);
 
+// --- HUD ------------------------------------------------------------------------
+const hud = document.createElement('div');
+hud.style.cssText = [
+  'position:fixed;top:10px;left:10px;z-index:20;',
+  'background:rgba(26,20,16,0.85);border:1px solid rgba(217,169,47,0.25);border-radius:8px;',
+  'padding:0.35rem 0.7rem;font:700 0.8125rem/1.2 system-ui,sans-serif;color:#f0e6d2;',
+  'letter-spacing:0.02em;pointer-events:none;',
+].join('');
+container.appendChild(hud);
+let hudLast = '';
+function fmtClock(t: number): string {
+  const m = Math.floor(t / 60);
+  const s = Math.floor(t % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+function updateHud(): void {
+  const total = objects.score + escape.bonus;
+  const s = `⏱ ${fmtClock(escape.timeLeft)} · ${objects.knocked}/${objects.ornaments.length} · score ${total}`;
+  if (s !== hudLast) {
+    hudLast = s;
+    hud.textContent = s;
+  }
+  const t = escape.timeLeft;
+  hud.style.color = t > 180 ? '#f0e6d2' : t > 60 ? '#e2ab2f' : t > 20 ? '#ff8a3a' : '#ff5040';
+}
+
+function nearestResting(objects: Objects, head: THREE.Vector3) {
+  let best: (typeof objects.ornaments)[number] | null = null;
+  let bd = 0.85;
+  for (const o of objects.ornaments) {
+    if (o.state !== 'rest') continue;
+    const d = o.mesh.position.distanceTo(head);
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  return best;
+}
+
+/** One action press, in priority order: stash/drop, swat, bar, pick up, pounce. */
+function doAction(): void {
+  const head = objects.headPos(cat.pos, cat.facing, new THREE.Vector3());
+  if (escape.carried !== null) {
+    escape.carryAction(cat);
+    return;
+  }
+  const target = objects.findTarget(cat.pos, cat.facing);
+  if (target !== null) {
+    const r = objects.swat(target, cat.facing);
+    return;
+  }
+  if (escape.barTargetable(head)) {
+    escape.swatBar(cat.facing);
+    return;
+  }
+  const rest = nearestResting(objects, head);
+  if (rest !== null) {
+    rest.state = 'carried';
+    escape.carried = { mesh: rest.mesh, points: rest.points, name: rest.kind };
+    return;
+  }
+  cat.pounce();
+}
+
+// --- ending card -------------------------------------------------------------------
+const endOverlay = document.createElement('div');
+endOverlay.style.cssText = [
+  'position:fixed;inset:0;z-index:21;display:none;align-items:center;justify-content:center;',
+  'background:rgba(10,8,12,0.72);font-family:system-ui,sans-serif;color:#f0e6d2;',
+].join('');
+container.appendChild(endOverlay);
+let endShown = false;
+function showEnding(): void {
+  if (endShown || escape.ended === null) return;
+  endShown = true;
+  const win = escape.ended === 'win';
+  const total = objects.score + escape.bonus;
+  endOverlay.innerHTML = `
+    <div style="max-width:32rem;margin:1rem;padding:1.6rem 1.8rem;background:rgba(26,20,16,0.95);
+                border:1px solid rgba(217,169,47,0.25);border-radius:12px;text-align:center;">
+      <h1 style="margin:0 0 0.5rem;font-size:1.7rem;">${win ? 'The fish. At last.' : 'Caught mid-swat.'}</h1>
+      <p style="margin:0 0 1rem;line-height:1.5;color:#d8c9ae;">
+        ${win
+          ? 'The humans came home to an open door, a dropped bar and a very clean plate.'
+          : 'The humans came home. The cat was mid-air, mid-mischief. The fish stays on the counter as a cautionary tale.'}
+      </p>
+      <p style="margin:0 0 0.4rem;font-size:0.85rem;color:#a99878;">
+        ${win ? `${fmtClock(300 - escape.timeLeft)} on the clock` : 'five minutes up'}
+        · ornaments ${objects.knocked}/${objects.ornaments.length}
+        · stashed ${escape.stashed}
+        · mid-air swats ${objects.midAirSwats}
+      </p>
+      <p style="margin:0 0 1.2rem;font-size:1.4rem;font-weight:700;color:#e2ab2f;">score ${total}</p>
+      <button id="again" style="font:inherit;font-weight:700;padding:0.6rem 1.6rem;border-radius:8px;
+              border:none;background:#b8232f;color:#f6ecd6;cursor:pointer;">Run it again</button>
+    </div>`;
+  endOverlay.style.display = 'flex';
+  const again = endOverlay.querySelector<HTMLButtonElement>('#again');
+  if (again !== null) again.addEventListener('click', () => location.reload());
+}
+
 // --- loop --------------------------------------------------------------------------------
 const STEP = 1 / 120;
 let elapsed = 0;
@@ -295,7 +411,9 @@ function frame(now: number): void {
   try {
     let dt = (now - last) / 1000;
     last = now;
-    if (dt > 0.05) dt = 0.05;
+    // clamp for tab-switch spikes; the fixed substep and the guard below keep
+    // catch-up bounded, so slow devices still run near real time
+    if (dt > 0.25) dt = 0.25;
     elapsed += dt;
 
     const ci: CatInput = started
@@ -303,12 +421,22 @@ function frame(now: number): void {
       : { x: 0, z: 0, jump: false, sneak: false };
     acc += dt;
     let guard = 0;
-    while (acc >= STEP && guard < 12) {
+    while (acc >= STEP && guard < 30) {
       cat.update(STEP, ci, world, camYaw);
+      if (started && escape.ended === null && input.consumeAction()) doAction();
       acc -= STEP;
       guard++;
     }
-    if (guard >= 12) acc = 0;
+    if (guard >= 30) acc = 0;
+
+    // --- objects + escape: targeting, physics, clock ---
+    escape.update(dt, cat, world, started);
+    const target = objects.findTarget(cat.pos, cat.facing);
+    objects.setTargetHighlight(target);
+    if (cat.pounceT > 0) objects.midAirBat(cat.pos, cat.facing);
+    objects.update(dt);
+    updateHud();
+    showEnding();
 
     updateCamera(dt);
 
@@ -336,6 +464,9 @@ const w = window as unknown as {
 w.__feline = {
   world,
   cat,
+  objects,
+  escape,
+  input,
   scene,
   camera,
   renderer,

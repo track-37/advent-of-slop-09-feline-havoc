@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Block } from './blocks';
 import type { VoxelWorld } from './world';
 
-export const ROOM = { w: 22, h: 10, d: 18 };
+export const ROOM = { w: 31, h: 10, d: 18 };
 
 function box(world: VoxelWorld, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, id: number): void {
   for (let y = y0; y <= y1; y++)
@@ -15,19 +15,21 @@ function box(world: VoxelWorld, x0: number, y0: number, z0: number, x1: number, 
 
 export function buildCabin(world: VoxelWorld): void {
   // floor + ceiling
-  box(world, 0, 0, 0, ROOM.w - 1, 0, ROOM.d - 1, Block.Planks);
-  box(world, 0, 9, 0, ROOM.w - 1, 9, ROOM.d - 1, Block.PlanksDark);
-  // beams under the ceiling
-  box(world, 1, 8, 5, ROOM.w - 2, 8, 5, Block.WoodDark);
-  box(world, 1, 8, 11, ROOM.w - 2, 8, 11, Block.WoodDark);
+  box(world, 0, 0, 0, 30, 0, ROOM.d - 1, Block.Planks);
+  box(world, 0, 9, 0, 21, 9, ROOM.d - 1, Block.PlanksDark);
+  box(world, 21, 9, 10, 30, 9, ROOM.d - 1, Block.PlanksDark);
+  box(world, 1, 8, 5, 20, 8, 5, Block.WoodDark);
+  box(world, 1, 8, 11, 20, 8, 11, Block.WoodDark);
 
   // walls (y 1..8)
-  box(world, 0, 1, 0, ROOM.w - 1, 8, 0, Block.Log); // north
-  box(world, 0, 1, ROOM.d - 1, ROOM.w - 1, 8, ROOM.d - 1, Block.Log); // south
+  box(world, 0, 1, 0, 21, 8, 0, Block.Log); // north (living room)
+  box(world, 0, 1, ROOM.d - 1, 30, 8, ROOM.d - 1, Block.Log); // south
   box(world, 0, 1, 0, 0, 8, ROOM.d - 1, Block.Log); // west
-  box(world, ROOM.w - 1, 1, 0, ROOM.w - 1, 8, ROOM.d - 1, Block.Log); // east
+  box(world, 21, 1, 0, 21, 8, ROOM.d - 1, Block.Log); // living-room east / kitchen west
+  box(world, 30, 1, 10, 30, 8, ROOM.d - 1, Block.Log); // kitchen east
+  box(world, 21, 1, 10, 30, 8, 10, Block.Log); // kitchen north
   // corner posts
-  for (const [cx, cz] of [[0, 0], [ROOM.w - 1, 0], [0, ROOM.d - 1], [ROOM.w - 1, ROOM.d - 1]] as const) {
+  for (const [cx, cz] of [[0, 0], [21, 0], [0, ROOM.d - 1], [30, ROOM.d - 1], [30, 10]] as const) {
     box(world, cx, 1, cz, cx, 8, cz, Block.LogEnd);
   }
 
@@ -46,11 +48,17 @@ export function buildCabin(world: VoxelWorld): void {
   box(world, 13, 1, ROOM.d - 1, 13, 7, ROOM.d - 1, Block.WoodDark);
   box(world, 9, 7, ROOM.d - 1, 13, 7, ROOM.d - 1, Block.WoodDark);
 
-  // east kitchen door (decorative for now)
-  box(world, ROOM.w - 1, 1, 12, ROOM.w - 1, 6, 14, Block.WoodDark);
-  box(world, ROOM.w - 1, 1, 11, ROOM.w - 1, 7, 11, Block.WoodDark);
-  box(world, ROOM.w - 1, 1, 15, ROOM.w - 1, 7, 15, Block.WoodDark);
-  box(world, ROOM.w - 1, 7, 11, ROOM.w - 1, 7, 15, Block.WoodDark);
+  // east kitchen door: solid below, glazed above so the fish is visible
+  box(world, 21, 1, 12, 21, 3, 14, Block.WoodDark);
+  box(world, 21, 4, 12, 21, 6, 14, Block.Glass);
+  box(world, 21, 1, 11, 21, 7, 11, Block.WoodDark);
+  box(world, 21, 1, 15, 21, 7, 15, Block.WoodDark);
+  box(world, 21, 7, 11, 21, 7, 15, Block.WoodDark);
+
+  // kitchen: counter along the east wall, crates to climb it, nothing else yet
+  box(world, 27, 1, 11, 29, 3, 15, Block.Wood);
+  box(world, 24, 1, 12, 25, 2, 13, Block.Wood);
+  box(world, 24, 1, 14, 25, 2, 15, Block.PresentRed);
 
   // west fireplace: stone breast, hearth, embers, mantel
   box(world, 1, 1, 7, 1, 9, 11, Block.Stone);
@@ -211,6 +219,29 @@ export function buildDecor(scene: THREE.Scene): THREE.Group {
   lamp.add(bulb);
   lamp.position.set(11, 0, 8.5);
   g.add(lamp);
+
+  // kitchen pendant
+  const klamp = new THREE.Group();
+  const kcord = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.02, 0.02, 1.1, 4),
+    new THREE.MeshLambertMaterial({ color: 0x2a2a30 }),
+  );
+  kcord.position.y = 8.45;
+  klamp.add(kcord);
+  const kshade = new THREE.Mesh(
+    new THREE.ConeGeometry(0.36, 0.3, 8, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0x7a8a6a, side: THREE.DoubleSide }),
+  );
+  kshade.position.y = 7.82;
+  klamp.add(kshade);
+  const kbulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.08, 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
+  );
+  kbulb.position.y = 7.7;
+  klamp.add(kbulb);
+  klamp.position.set(26, 0, 13.5);
+  g.add(klamp);
 
   return g;
 }

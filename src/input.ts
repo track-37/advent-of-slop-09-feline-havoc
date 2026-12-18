@@ -4,6 +4,9 @@
 export class Input {
   private readonly keys = new Set<string>();
   private jumpQueued = false;
+  /** queued action presses, drained one per physics substep so a fast
+   *  double-tap never coalesces into a single swat on slow frames */
+  private actionQueue: number[] = [];
   enabled = false;
 
   attach(): void {
@@ -26,6 +29,9 @@ export class Input {
     if (isGameKey(e.code)) e.preventDefault();
     this.keys.add(e.code);
     if (e.code === 'Space') this.jumpQueued = true;
+    if (e.code === 'KeyE' || e.code === 'KeyF') {
+      if (this.actionQueue.length < 4) this.actionQueue.push(e.timeStamp);
+    }
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
@@ -35,6 +41,7 @@ export class Input {
   private readonly onBlur = (): void => {
     this.keys.clear();
     this.jumpQueued = false;
+    this.actionQueue = [];
   };
 
   /** Consume a buffered jump press. */
@@ -42,6 +49,20 @@ export class Input {
     const j = this.jumpQueued;
     this.jumpQueued = false;
     return j;
+  }
+
+  /** Queue an action (swat / pounce) from a tap or click. */
+  queueAction(): void {
+    if (this.actionQueue.length < 4) this.actionQueue.push(0);
+  }
+
+  /** Drain one queued action. */
+  consumeAction(): boolean {
+    return this.actionQueue.shift() !== undefined;
+  }
+
+  get queued(): number {
+    return this.actionQueue.length;
   }
 
   /** Raw axes; -1..1. Forward is +z (away from the camera). */
