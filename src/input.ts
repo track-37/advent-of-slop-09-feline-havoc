@@ -1,0 +1,72 @@
+// Keyboard state with a buffered jump (cats land and immediately re-jump) and
+// a sneak modifier. Touch controls arrive with the mobile round.
+
+export class Input {
+  private readonly keys = new Set<string>();
+  private jumpQueued = false;
+  enabled = false;
+
+  attach(): void {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+  }
+
+  detach(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (e.repeat) {
+      if (isGameKey(e.code)) e.preventDefault();
+      return;
+    }
+    if (isGameKey(e.code)) e.preventDefault();
+    this.keys.add(e.code);
+    if (e.code === 'Space') this.jumpQueued = true;
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private readonly onBlur = (): void => {
+    this.keys.clear();
+    this.jumpQueued = false;
+  };
+
+  /** Consume a buffered jump press. */
+  consumeJump(): boolean {
+    const j = this.jumpQueued;
+    this.jumpQueued = false;
+    return j;
+  }
+
+  /** Raw axes; -1..1. Forward is +z (away from the camera). */
+  axes(): { x: number; z: number } {
+    let x = 0;
+    let z = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) z += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) z -= 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) x -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) x += 1;
+    return { x, z };
+  }
+
+  get sneak(): boolean {
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+}
+
+function isGameKey(code: string): boolean {
+  return (
+    code === 'Space' ||
+    code === 'ArrowUp' ||
+    code === 'ArrowDown' ||
+    code === 'ArrowLeft' ||
+    code === 'ArrowRight' ||
+    code.startsWith('Key')
+  );
+}
