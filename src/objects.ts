@@ -34,26 +34,24 @@ const FLOOR_Y = 1.0;
 const GLASS_COLORS = [0xd94040, 0x3f6fb0, 0xc8ccd4, 0x3f8a4f];
 const WOOD_COLORS = [0x8a5a33, 0x6e4a2c, 0xa5764a];
 
-// hand-placed hang points on the tree tiers (see cabin.ts)
+// hand-placed hang points on the tree's OUTER faces (see cabin.ts), so the
+// baubles read against the foliage instead of buried in it
 const HANGS: Array<[number, number, number, OrnamentKind]> = [
-  [15.6, 2.6, 2.4, 'glass'],
-  [17.0, 2.6, 2.2, 'wood'],
-  [18.4, 2.6, 2.4, 'glass'],
-  [15.4, 2.6, 4.5, 'gold'],
-  [18.6, 2.6, 4.5, 'glass'],
-  [16.2, 2.6, 6.6, 'wood'],
-  [17.8, 2.6, 6.6, 'glass'],
-  [16.4, 3.6, 3.4, 'glass'],
-  [18.4, 3.6, 3.4, 'wood'],
-  [16.4, 3.6, 5.4, 'glass'],
-  [18.4, 3.6, 5.4, 'gold'],
-  [17.4, 3.6, 3.2, 'glass'],
-  [16.6, 4.6, 4.4, 'wood'],
-  [18.4, 4.6, 4.4, 'glass'],
-  [17.4, 4.6, 3.4, 'glass'],
-  [17.4, 4.6, 5.4, 'wood'],
-  [17.4, 5.6, 4.4, 'glass'],
-  [17.4, 6.6, 4.4, 'gold'],
+  [14.8, 2.5, 3.5, 'glass'],
+  [14.8, 2.5, 5.5, 'wood'],
+  [20.2, 2.5, 3.5, 'glass'],
+  [20.2, 2.5, 5.5, 'gold'],
+  [16.0, 2.5, 1.8, 'wood'],
+  [18.0, 2.5, 7.2, 'glass'],
+  [15.8, 3.5, 4.5, 'glass'],
+  [19.2, 3.5, 4.5, 'wood'],
+  [17.0, 3.5, 2.8, 'gold'],
+  [17.0, 3.5, 6.2, 'glass'],
+  [15.8, 4.5, 4.0, 'wood'],
+  [18.2, 4.5, 4.0, 'glass'],
+  [17.0, 4.5, 2.8, 'glass'],
+  [17.0, 4.5, 6.2, 'wood'],
+  [17.0, 5.5, 4.85, 'gold'],
 ];
 
 const POINTS: Record<OrnamentKind, number> = { glass: 15, wood: 5, gold: 25 };
@@ -77,6 +75,14 @@ export class Objects {
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
+    // tree topper: a gold star, decoration rather than score
+    const star = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.3),
+      new THREE.MeshLambertMaterial({ color: 0xe8c04a, emissive: 0x6a4c10 }),
+    );
+    star.position.set(17.5, 7.3, 4.5);
+    star.scale.set(1, 1.35, 1);
+    this.group.add(star);
     let gi = 0;
     let wi = 0;
     for (const [x, y, z, kind] of HANGS) {

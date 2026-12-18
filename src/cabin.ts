@@ -96,6 +96,11 @@ export function buildCabin(world: VoxelWorld): void {
   world.set(17, 1, 4, Block.Trunk);
   world.set(17, 2, 4, Block.Trunk);
   box(world, 15, 2, 2, 19, 2, 6, Block.Leaves);
+  // carve the corners so the tiers read as branches, not a cake
+  world.set(15, 2, 2, Block.Air);
+  world.set(19, 2, 2, Block.Air);
+  world.set(15, 2, 6, Block.Air);
+  world.set(19, 2, 6, Block.Air);
   box(world, 16, 3, 3, 18, 3, 5, Block.Leaves);
   box(world, 16, 4, 4, 18, 4, 4, Block.Leaves);
   world.set(17, 4, 3, Block.Leaves);

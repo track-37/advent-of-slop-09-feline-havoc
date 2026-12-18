@@ -154,6 +154,8 @@ input.attach();
 let camYaw = 0; // start looking north: window, tree and fire in one frame
 let camPitch = 0.26;
 let camDist = 5.0;
+/** debug framing for screenshots: setView / clearView on window.__feline */
+let camOverride: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 let userOrbitAt = -10;
 const camTarget = new THREE.Vector3().copy(cat.pos).add(new THREE.Vector3(0, 0.75, 0));
 const camPos = new THREE.Vector3();
@@ -204,6 +206,11 @@ function solidAtWorld(x: number, y: number, z: number): boolean {
 }
 
 function updateCamera(dt: number): void {
+  if (camOverride !== null) {
+    camera.position.copy(camOverride.pos);
+    camera.lookAt(camOverride.target);
+    return;
+  }
   // auto-follow behind the cat when it moves and the player has not orbited
   const hSpeed = Math.hypot(cat.vel.x, cat.vel.z);
   if (hSpeed > 0.4 && elapsed - userOrbitAt > 2.5) {
@@ -611,4 +618,10 @@ w.__feline = {
   renderer,
   state: () => cat.state(),
   begin,
+  setView: (p: number[], t: number[]) => {
+    camOverride = { pos: new THREE.Vector3(p[0] as number, p[1] as number, p[2] as number), target: new THREE.Vector3(t[0] as number, t[1] as number, t[2] as number) };
+  },
+  clearView: () => {
+    camOverride = null;
+  },
 };
