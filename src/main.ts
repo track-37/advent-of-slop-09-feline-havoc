@@ -109,10 +109,10 @@ const escape = new Escape(scene);
 const sound = new Sound();
 
 // --- lights -------------------------------------------------------------------
-const hemi = new THREE.HemisphereLight(0x5a6b8f, 0x6b4a2c, 1.0);
+const hemi = new THREE.HemisphereLight(0x5a6b8f, 0x6b4a2c, 1.5);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xbfd0e8, 2.2);
+const sun = new THREE.DirectionalLight(0xbfd0e8, 3.3);
 sun.position.set(11, 9, -7);
 sun.target.position.set(11, 1, 10);
 sun.castShadow = true;
@@ -128,16 +128,16 @@ sun.shadow.normalBias = 0.03;
 scene.add(sun);
 scene.add(sun.target);
 
-const fireLight = new THREE.PointLight(0xff8a3a, 14, 9, 2);
+const fireLight = new THREE.PointLight(0xff8a3a, 21, 9, 2);
 fireLight.position.set(2.6, 1.6, 9.5);
 scene.add(fireLight);
 
-const lampLight = new THREE.PointLight(0xffb066, 30, 15, 2);
+const lampLight = new THREE.PointLight(0xffb066, 45, 15, 2);
 lampLight.position.set(11, 7.3, 8.5);
 scene.add(lampLight);
 
 // the kitchen gets its own pendant so the fish is visible from the doorway
-const kitchenLight = new THREE.PointLight(0xffc080, 14, 11, 2);
+const kitchenLight = new THREE.PointLight(0xffc080, 21, 11, 2);
 kitchenLight.position.set(26, 7.2, 13.5);
 scene.add(kitchenLight);
 
@@ -587,7 +587,7 @@ function frame(now: number): void {
     updateCamera(dt);
 
     // fireplace flicker
-    fireLight.intensity = 1.5 + Math.sin(elapsed * 13) * 0.14 + Math.sin(elapsed * 7.3) * 0.1;
+    fireLight.intensity = 21 + Math.sin(elapsed * 13) * 2 + Math.sin(elapsed * 7.3) * 1.5;
 
     // remesh knocked-out chunks
     if (world.dirty.size > 0) {
