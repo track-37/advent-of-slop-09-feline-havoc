@@ -10,9 +10,9 @@ import type { Cat } from './cat';
 
 export type Ending = null | 'win' | 'timeout';
 
-const BAR_HOME = new THREE.Vector3(20.15, 3.0, 13.5);
+const BAR_HOME = new THREE.Vector3(20.75, 3.55, 13.5);
 const FISH_HOME = new THREE.Vector3(28, 4.25, 13);
-const STASH = new THREE.Vector3(6.5, 1.0, 12.5);
+const STASH = new THREE.Vector3(13.5, 1.0, 2.5);
 
 export class Escape {
   readonly group = new THREE.Group();
@@ -44,7 +44,7 @@ export class Escape {
     scene.add(this.group);
 
     // drop bar across the door, resting on two brass pegs
-    const barMat = new THREE.MeshLambertMaterial({ color: 0x6e4a2c });
+    const barMat = new THREE.MeshLambertMaterial({ color: 0x9a6a3a });
     this.barMat = barMat;
     this.bar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 3.4), barMat);
     this.bar.position.copy(BAR_HOME);
@@ -53,7 +53,7 @@ export class Escape {
     const pegMat = new THREE.MeshLambertMaterial({ color: 0xb8963a });
     for (const z of [12.2, 14.8]) {
       const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6), pegMat);
-      peg.position.set(20.15, 2.6, z);
+      peg.position.set(20.75, 3.2, z);
       this.group.add(peg);
     }
 

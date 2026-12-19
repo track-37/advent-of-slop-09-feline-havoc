@@ -1,11 +1,15 @@
-// The log-cabin living room, authored as voxel data. Interior is x 1..20,
-// z 1..16, floor top at y=1, walls y 1..8, ceiling at y=9. World is 22x10x18.
+// The log cabin, authored as voxel data, cut away for a fixed isometric view:
+// north and west walls stand full height (window, fireplace), south and east
+// walls are cut to stubs, no ceiling. Living room x 1..20, z 1..16; kitchen
+// x 22..29, z 11..16. Floor top at y=1.
 
 import * as THREE from 'three';
 import { Block } from './blocks';
 import type { VoxelWorld } from './world';
 
 export const ROOM = { w: 31, h: 10, d: 18 };
+
+const STUB = 2; // cutaway stub height: blocks y 1..STUB
 
 function box(world: VoxelWorld, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, id: number): void {
   for (let y = y0; y <= y1; y++)
@@ -14,107 +18,99 @@ function box(world: VoxelWorld, x0: number, y0: number, z0: number, x1: number, 
 }
 
 export function buildCabin(world: VoxelWorld): void {
-  // floor + ceiling
+  // floor
   box(world, 0, 0, 0, 30, 0, ROOM.d - 1, Block.Planks);
-  box(world, 0, 9, 0, 21, 9, ROOM.d - 1, Block.PlanksDark);
-  box(world, 21, 9, 10, 30, 9, ROOM.d - 1, Block.PlanksDark);
-  box(world, 1, 8, 5, 20, 8, 5, Block.WoodDark);
-  box(world, 1, 8, 11, 20, 8, 11, Block.WoodDark);
 
-  // walls (y 1..8)
-  box(world, 0, 1, 0, 21, 8, 0, Block.Log); // north (living room)
-  box(world, 0, 1, ROOM.d - 1, 30, 8, ROOM.d - 1, Block.Log); // south
-  box(world, 0, 1, 0, 0, 8, ROOM.d - 1, Block.Log); // west
-  box(world, 21, 1, 0, 21, 8, ROOM.d - 1, Block.Log); // living-room east / kitchen west
-  box(world, 30, 1, 10, 30, 8, ROOM.d - 1, Block.Log); // kitchen east
-  box(world, 21, 1, 10, 30, 8, 10, Block.Log); // kitchen north
+  // full walls: north (living) and west (fireplace side)
+  box(world, 0, 1, 0, 21, 8, 0, Block.Log);
+  box(world, 0, 1, 0, 0, 8, ROOM.d - 1, Block.Log);
+  // kitchen north back wall
+  box(world, 21, 1, 10, 30, 8, 10, Block.Log);
   // corner posts
-  for (const [cx, cz] of [[0, 0], [21, 0], [0, ROOM.d - 1], [30, ROOM.d - 1], [30, 10]] as const) {
+  for (const [cx, cz] of [[0, 0], [21, 0], [0, ROOM.d - 1], [30, 10]] as const) {
     box(world, cx, 1, cz, cx, 8, cz, Block.LogEnd);
   }
 
+  // cutaway stubs: south and east, clean tops
+  box(world, 0, 1, ROOM.d - 1, 30, STUB, ROOM.d - 1, Block.Log);
+  box(world, 21, 1, 0, 21, STUB, ROOM.d - 1, Block.Log);
+  // kitchen east stays a stub: the far side of the kitchen must stay open
+  box(world, 30, 1, 10, 30, STUB, ROOM.d - 1, Block.Log);
+
   // north window: glass + frame
   box(world, 9, 3, 0, 13, 6, 0, Block.Glass);
-  box(world, 8, 2, 0, 14, 2, 0, Block.WoodDark); // sill row
-  box(world, 8, 7, 0, 14, 7, 0, Block.WoodDark); // head row
+  box(world, 8, 2, 0, 14, 2, 0, Block.WoodDark);
+  box(world, 8, 7, 0, 14, 7, 0, Block.WoodDark);
   box(world, 8, 3, 0, 8, 6, 0, Block.WoodDark);
   box(world, 14, 3, 0, 14, 6, 0, Block.WoodDark);
-  // mullion
   box(world, 11, 3, 0, 11, 6, 0, Block.WoodDark);
 
-  // south front door (decorative for now)
-  box(world, 10, 1, ROOM.d - 1, 12, 6, ROOM.d - 1, Block.WoodDark);
-  box(world, 9, 1, ROOM.d - 1, 9, 7, ROOM.d - 1, Block.WoodDark);
-  box(world, 13, 1, ROOM.d - 1, 13, 7, ROOM.d - 1, Block.WoodDark);
-  box(world, 9, 7, ROOM.d - 1, 13, 7, ROOM.d - 1, Block.WoodDark);
-
-  // east kitchen door: solid below, glazed above so the fish is visible
-  box(world, 21, 1, 12, 21, 3, 14, Block.WoodDark);
-  box(world, 21, 4, 12, 21, 6, 14, Block.Glass);
-  box(world, 21, 1, 11, 21, 7, 11, Block.WoodDark);
-  box(world, 21, 1, 15, 21, 7, 15, Block.WoodDark);
-  box(world, 21, 7, 11, 21, 7, 15, Block.WoodDark);
-
-  // kitchen: counter along the east wall, crates to climb it, nothing else yet
-  box(world, 27, 1, 11, 29, 3, 15, Block.Wood);
-  box(world, 24, 1, 12, 25, 2, 13, Block.Wood);
-  box(world, 24, 1, 14, 25, 2, 15, Block.PresentRed);
+  // kitchen door in the east stub: a doorway at stub height, dark posts at
+  // the jambs, and the drop bar mounting across the stub top above it
+  box(world, 21, 1, 12, 21, STUB, 14, Block.WoodDark);
+  box(world, 21, 1, 11, 21, STUB, 11, Block.WoodDark);
+  box(world, 21, 1, 15, 21, STUB, 15, Block.WoodDark);
 
   // west fireplace: stone breast, hearth, embers, mantel
   box(world, 1, 1, 7, 1, 9, 11, Block.Stone);
-  box(world, 1, 1, 8, 1, 3, 10, Block.StoneDark); // firebox
+  box(world, 1, 1, 8, 1, 3, 10, Block.StoneDark);
   world.set(1, 1, 9, Block.Ember);
   world.set(1, 1, 10, Block.Ember);
-  box(world, 1, 4, 6, 2, 4, 12, Block.WoodDark); // mantel shelf
-  // chimney breast above the mantel keeps the stone look
+  box(world, 1, 4, 6, 2, 4, 12, Block.WoodDark);
   box(world, 1, 5, 7, 1, 9, 11, Block.Stone);
 
-  // east bookshelf: frame, shelves, books
-  box(world, 20, 1, 4, 20, 7, 8, Block.Wood);
-  box(world, 20, 4, 4, 20, 4, 8, Block.Wood); // middle shelf board
+  // bookshelf on the north wall, west of the window, front facing the view
+  box(world, 2, 1, 1, 7, 7, 1, Block.Wood);
+  box(world, 2, 4, 1, 7, 4, 1, Block.Wood);
   const bookTiles = [Block.BookRed, Block.BookGreen, Block.BookGold, Block.BookBlue];
   for (const y of [2, 3, 5, 6]) {
-    for (let z = 4; z <= 8; z++) {
-      world.set(20, y, z, bookTiles[(y * 3 + z) % 4] as number);
+    for (let x = 2; x <= 7; x++) {
+      world.set(x, y, 1, bookTiles[(y * 3 + x) % 4] as number);
     }
   }
 
-  // sofa against the south wall, facing the fire
-  box(world, 5, 1, 14, 10, 1, 15, Block.Sofa); // seat
-  box(world, 5, 2, 16, 10, 4, 16, Block.Sofa); // back
-  box(world, 5, 2, 14, 5, 3, 15, Block.Sofa); // arm
-  box(world, 10, 2, 14, 10, 3, 15, Block.Sofa); // arm
+  // sofa on the north wall, east of the window, facing into the room
+  box(world, 15, 1, 2, 20, 1, 2, Block.Sofa); // seat
+  box(world, 15, 2, 1, 20, 4, 1, Block.Sofa); // back
+  box(world, 15, 2, 2, 15, 3, 2, Block.Sofa); // arm
+  box(world, 20, 2, 2, 20, 3, 2, Block.Sofa); // arm
 
-  // coffee table
+  // coffee table, middle of the rug
   box(world, 10, 2, 8, 12, 2, 9, Block.WoodDark);
   box(world, 10, 1, 8, 10, 1, 8, Block.Wood);
   box(world, 12, 1, 8, 12, 1, 8, Block.Wood);
   box(world, 10, 1, 9, 10, 1, 9, Block.Wood);
   box(world, 12, 1, 9, 12, 1, 9, Block.Wood);
 
-  // christmas tree, north-east
-  world.set(17, 1, 4, Block.Trunk);
-  world.set(17, 2, 4, Block.Trunk);
-  box(world, 15, 2, 2, 19, 2, 6, Block.Leaves);
-  // carve the corners so the tiers read as branches, not a cake
-  world.set(15, 2, 2, Block.Air);
-  world.set(19, 2, 2, Block.Air);
-  world.set(15, 2, 6, Block.Air);
-  world.set(19, 2, 6, Block.Air);
-  box(world, 16, 3, 3, 18, 3, 5, Block.Leaves);
-  box(world, 16, 4, 4, 18, 4, 4, Block.Leaves);
-  world.set(17, 4, 3, Block.Leaves);
-  world.set(17, 4, 5, Block.Leaves);
-  world.set(17, 5, 4, Block.Leaves);
-  world.set(17, 6, 4, Block.Leaves);
+  // christmas tree, south-west corner
+  world.set(3, 1, 14, Block.Trunk);
+  world.set(3, 2, 14, Block.Trunk);
+  box(world, 1, 2, 12, 5, 2, 16, Block.Leaves);
+  world.set(1, 2, 12, Block.Air);
+  world.set(5, 2, 12, Block.Air);
+  world.set(1, 2, 16, Block.Air);
+  world.set(5, 2, 16, Block.Air);
+  box(world, 2, 3, 13, 4, 3, 15, Block.Leaves);
+  box(world, 2, 4, 14, 4, 4, 14, Block.Leaves);
+  world.set(3, 4, 13, Block.Leaves);
+  world.set(3, 4, 15, Block.Leaves);
+  world.set(3, 5, 14, Block.Leaves);
 
-  // cat tree, south-west
-  box(world, 3, 1, 12, 4, 2, 13, Block.Wood);
-  box(world, 2, 3, 11, 5, 3, 14, Block.WoodDark);
+  // cat tree, south-east corner: a post with a platform on top. The platform
+  // top sits one jump (2 blocks) above the floor, and stops short of the door
+  // stub so the bar's brass pegs stay clear of it.
+  box(world, 18, 1, 14, 19, 1, 15, Block.Wood);
+  box(world, 16, 2, 13, 19, 2, 16, Block.Wood);
+
+  // kitchen: counter along the east stub, crates to climb it. The crates sit
+  // flush against the counter (x 25..26 vs counter x 27..29) so crate-top to
+  // counter-top is a one-block step, not a three-block leap over the gap.
+  box(world, 27, 1, 11, 29, 3, 15, Block.Wood);
+  box(world, 25, 1, 12, 26, 2, 13, Block.Wood);
+  box(world, 25, 1, 14, 26, 2, 15, Block.PresentRed);
 }
 
-// Non-voxel dressing: the rug, the snowy world outside the window, and the
-// hanging lamp. Lights live in main.ts.
+// Non-voxel dressing: the rug, the snowy world outside the window.
 export function buildDecor(scene: THREE.Scene): THREE.Group {
   const g = new THREE.Group();
 
@@ -126,19 +122,16 @@ export function buildDecor(scene: THREE.Scene): THREE.Group {
   if (rc !== null) {
     rc.fillStyle = '#8e2f33';
     rc.fillRect(0, 0, 256, 192);
-    // speckle
     for (let i = 0; i < 900; i++) {
       rc.fillStyle = i % 2 === 0 ? '#7c282c' : '#a03a3c';
       rc.fillRect(Math.floor(Math.random() * 256), Math.floor(Math.random() * 192), 2, 2);
     }
-    // border
     rc.strokeStyle = '#d9a92f';
     rc.lineWidth = 6;
     rc.strokeRect(10, 10, 236, 172);
     rc.strokeStyle = '#5f1f22';
     rc.lineWidth = 3;
     rc.strokeRect(20, 20, 216, 152);
-    // centre diamond
     rc.fillStyle = '#d9a92f';
     rc.beginPath();
     rc.moveTo(128, 56);
@@ -163,7 +156,7 @@ export function buildDecor(scene: THREE.Scene): THREE.Group {
     new THREE.BoxGeometry(10, 0.06, 7),
     new THREE.MeshLambertMaterial({ map: rugTex }),
   );
-  rug.position.set(12, 1.03, 9.5); // x 7..17, z 6..13
+  rug.position.set(12, 1.03, 9.5);
   rug.receiveShadow = true;
   g.add(rug);
 
@@ -193,7 +186,6 @@ export function buildDecor(scene: THREE.Scene): THREE.Group {
       cone.position.y = (1.4 + i * 1.05) * s;
       cone.castShadow = true;
       tree.add(cone);
-      // snow cap
       const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, h * 0.4, 7), snowMat);
       cap.position.y = (1.4 + i * 1.05) * s + h * 0.32;
       tree.add(cap);
@@ -201,52 +193,6 @@ export function buildDecor(scene: THREE.Scene): THREE.Group {
     tree.position.set(px, 1, pz);
     g.add(tree);
   }
-
-  // hanging lamp over the coffee table
-  const lamp = new THREE.Group();
-  const cord = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.02, 0.02, 1.2, 4),
-    new THREE.MeshLambertMaterial({ color: 0x2a2a30 }),
-  );
-  cord.position.y = 8.4;
-  lamp.add(cord);
-  const shade = new THREE.Mesh(
-    new THREE.ConeGeometry(0.42, 0.34, 8, 1, true),
-    new THREE.MeshLambertMaterial({ color: 0xb8862f, side: THREE.DoubleSide }),
-  );
-  shade.position.y = 7.72;
-  lamp.add(shade);
-  const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.09, 8, 6),
-    new THREE.MeshBasicMaterial({ color: 0xffd98a }),
-  );
-  bulb.position.y = 7.6;
-  lamp.add(bulb);
-  lamp.position.set(11, 0, 8.5);
-  g.add(lamp);
-
-  // kitchen pendant
-  const klamp = new THREE.Group();
-  const kcord = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.02, 0.02, 1.1, 4),
-    new THREE.MeshLambertMaterial({ color: 0x2a2a30 }),
-  );
-  kcord.position.y = 8.45;
-  klamp.add(kcord);
-  const kshade = new THREE.Mesh(
-    new THREE.ConeGeometry(0.36, 0.3, 8, 1, true),
-    new THREE.MeshLambertMaterial({ color: 0x7a8a6a, side: THREE.DoubleSide }),
-  );
-  kshade.position.y = 7.82;
-  klamp.add(kshade);
-  const kbulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.08, 8, 6),
-    new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
-  );
-  kbulb.position.y = 7.7;
-  klamp.add(kbulb);
-  klamp.position.set(26, 0, 13.5);
-  g.add(klamp);
 
   return g;
 }

@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { VoxelWorld } from './world';
+import type { Waypoint } from './path';
 
 const COL = {
   orange: 0xc9762b,
@@ -71,6 +72,10 @@ export class Cat {
   pos = new THREE.Vector3(11.5, 1.0, 9.5);
   vel = new THREE.Vector3();
   grounded = true;
+  /** tap-to-move: world-space waypoints, consumed as the cat reaches each */
+  path: Waypoint[] | null = null;
+  private pathJumpCd = 0;
+  private stuckT = 0;
   /** pounce state: lunge window and cooldown */
   pounceT = 0;
   pounceCd = 0;
@@ -78,6 +83,7 @@ export class Cat {
   private gait = 0;
   private coyote = 0;
   private jumpBuf = 0;
+  private groundedAtMoveStart = false;
   private squash = 0;
   private idleTime = 0;
   private idleHeadTarget = 0;
@@ -185,7 +191,7 @@ export class Cat {
     if (!this.collides(world, p.x, p.y, p.z)) return;
 
     // horizontal step assist: cats step onto one-block ledges when grounded
-    if (axis !== 'y' && this.grounded) {
+    if (axis !== 'y' && this.groundedAtMoveStart) {
       const raisedY = Math.floor(p.y) + 1;
       if (raisedY - p.y <= 1.05) {
         const oldY = p.y;
@@ -226,10 +232,17 @@ export class Cat {
     return true;
   }
 
+  /** Set (or clear) the tap-to-move path. Direct input cancels it anyway. */
+  setPath(p: Waypoint[] | null): void {
+    this.path = p;
+    this.pathJumpCd = 0;
+    this.stuckT = 0;
+  }
+
   update(dt: number, input: CatInput, world: VoxelWorld, cameraYaw: number): void {
     this.pounceT = Math.max(0, this.pounceT - dt);
     this.pounceCd = Math.max(0, this.pounceCd - dt);
-    // --- desired velocity, camera-relative ---
+    // --- desired velocity: direct input, else the tap-path ---
     const sin = Math.sin(cameraYaw);
     const cos = Math.cos(cameraYaw);
     // camera forward (three.js convention: yaw 0 looks down -Z)
@@ -244,14 +257,50 @@ export class Cat {
       dx /= len;
       dz /= len;
     }
-    const speed = input.sneak ? SNEAK : WALK;
-    const targetVx = dx * speed;
-    const targetVz = dz * speed;
+    const hasInput = len > 0.05;
+    if (hasInput && this.path !== null) this.path = null; // the player takes over
+
+    let tvx = 0;
+    let tvz = 0;
+    let driving = hasInput;
+    if (hasInput) {
+      const speed = input.sneak ? SNEAK : WALK;
+      tvx = dx * speed;
+      tvz = dz * speed;
+    } else if (this.path !== null && this.path.length > 0) {
+      const wp = this.path[0] as Waypoint;
+      const wdx = wp.x - this.pos.x;
+      const wdz = wp.z - this.pos.z;
+      const dist = Math.hypot(wdx, wdz);
+      const dy = wp.y - this.pos.y;
+      if (dist < 0.16 && Math.abs(dy) < 0.4 && this.grounded) {
+        this.path.shift();
+        if (this.path.length === 0) this.path = null;
+      } else {
+        driving = true;
+        const inv = 1 / (dist || 1);
+        tvx = wdx * inv * WALK;
+        tvz = wdz * inv * WALK;
+        // climb edge: hop when the waypoint sits two blocks up and we are close
+        this.pathJumpCd = Math.max(0, this.pathJumpCd - dt);
+        if (dy > 1.4 && dist < 1.15 && this.grounded && this.pathJumpCd <= 0) {
+          this.vel.y = JUMP_V;
+          this.grounded = false;
+          this.pathJumpCd = 0.6;
+        }
+        // stuck watchdog: geometry we did not expect, give up on the path
+        const sp = Math.hypot(this.vel.x, this.vel.z);
+        this.stuckT = sp < 0.2 ? this.stuckT + dt : 0;
+        if (this.stuckT > 2.2) {
+          this.path = null;
+          this.stuckT = 0;
+        }
+      }
+    }
     const accel = this.grounded ? 20 : 7;
     const fric = this.grounded ? 16 : 1.5;
-    const hasInput = len > 0.05;
-    this.vel.x = approach(this.vel.x, hasInput ? targetVx : 0, (hasInput ? accel : fric) * dt);
-    this.vel.z = approach(this.vel.z, hasInput ? targetVz : 0, (hasInput ? accel : fric) * dt);
+    this.vel.x = approach(this.vel.x, tvx, (driving ? accel : fric) * dt);
+    this.vel.z = approach(this.vel.z, tvz, (driving ? accel : fric) * dt);
 
     // --- jump: buffered + coyote ---
     this.coyote = this.grounded ? COYOTE : Math.max(0, this.coyote - dt);
@@ -266,6 +315,9 @@ export class Cat {
 
     // --- integrate + collide ---
     const wasGrounded = this.grounded;
+    // step assist must see the grounded state from BEFORE this substep's
+    // moves; moveAxis runs with this.grounded already reset to false
+    this.groundedAtMoveStart = wasGrounded;
     this.grounded = false;
     this.moveAxis(world, 'x', this.vel.x * dt);
     this.moveAxis(world, 'z', this.vel.z * dt);

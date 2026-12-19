@@ -12,6 +12,7 @@ import { Objects } from './objects';
 import { Escape } from './escape';
 import { Sound } from './audio';
 import { VoxelWorld } from './world';
+import { findPath } from './path';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -34,9 +35,24 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x38466b); // dusk sky, seen through the window
+scene.background = new THREE.Color(0x9db2cf); // soft sky around the dollhouse
 
-const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 120);
+// Fixed isometric: the room IS the frame. Orthographic, from the south-east,
+// no orbit, no follow — tap to send the cat.
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 250);
+const CAM_TARGET = new THREE.Vector3(15.5, 2.2, 8.5);
+const CAM_YAW = Math.PI / 4; // screen-relative WASD maps to this fixed view
+{
+  // 45° yaw, ~37° elevation: the classic dollhouse corner view
+  const el = (37 * Math.PI) / 180;
+  const off = new THREE.Vector3(
+    Math.cos(el) * 0.7071,
+    Math.sin(el),
+    Math.cos(el) * 0.7071,
+  ).multiplyScalar(70);
+  camera.position.copy(CAM_TARGET).add(off);
+  camera.lookAt(CAM_TARGET);
+}
 
 // --- world -------------------------------------------------------------------
 const world = new VoxelWorld(ROOM.w, ROOM.h, ROOM.d);
@@ -117,10 +133,10 @@ sun.position.set(11, 9, -7);
 sun.target.position.set(11, 1, 10);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -14;
-sun.shadow.camera.right = 14;
-sun.shadow.camera.top = 14;
-sun.shadow.camera.bottom = -14;
+sun.shadow.camera.left = -20;
+sun.shadow.camera.right = 20;
+sun.shadow.camera.top = 20;
+sun.shadow.camera.bottom = -20;
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 45;
 sun.shadow.bias = -0.0004;
@@ -133,122 +149,71 @@ fireLight.position.set(2.6, 1.6, 9.5);
 scene.add(fireLight);
 
 const lampLight = new THREE.PointLight(0xffb066, 90, 18, 2);
-lampLight.position.set(11, 7.3, 8.5);
+lampLight.position.set(11, 5.5, 8.5);
 scene.add(lampLight);
 
 // the kitchen gets its own pendant so the fish is visible from the doorway
 const kitchenLight = new THREE.PointLight(0xffc080, 36, 13, 2);
-kitchenLight.position.set(26, 7.2, 13.5);
+kitchenLight.position.set(26, 4.5, 13.5);
 scene.add(kitchenLight);
 
 // --- cat + input ---------------------------------------------------------------
 const cat = new Cat();
-cat.pos.set(12, 1, 6.8); // north of the coffee table, open rug
-cat.facing = 0; // face the camera at spawn: the opening shot is the cat's face
+cat.pos.set(13.5, 1, 11); // open rug, clear of the table from the iso camera
+cat.facing = Math.PI / 4; // face the camera at spawn: the opening shot is the cat's face
 scene.add(cat.group);
 
 const input = new Input();
 input.attach();
 
-// --- camera rig -------------------------------------------------------------------
-let camYaw = 0; // start looking north: window, tree and fire in one frame
-let camPitch = 0.26;
-let camDist = 5.0;
-/** debug framing for screenshots: setView / clearView on window.__feline */
-let camOverride: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
-let userOrbitAt = -10;
-const camTarget = new THREE.Vector3().copy(cat.pos).add(new THREE.Vector3(0, 0.75, 0));
-const camPos = new THREE.Vector3();
-
-let dragging = false;
-let lastPX = 0;
-let lastPY = 0;
-let downPX = 0;
-let downPY = 0;
+// --- tap-to-move: raycast the tap into the voxel world, A* the cat there -----
+const raycaster = new THREE.Raycaster();
+let downX = 0;
+let downY = 0;
 canvas.addEventListener('pointerdown', (e) => {
-  dragging = true;
-  lastPX = downPX = e.clientX;
-  lastPY = downPY = e.clientY;
-  try {
-    canvas.setPointerCapture(e.pointerId);
-  } catch {
-    // inactive pointer: ignore, drag just will not capture
-  }
+  downX = e.clientX;
+  downY = e.clientY;
 });
-canvas.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
-  const dx = e.clientX - lastPX;
-  const dy = e.clientY - lastPY;
-  lastPX = e.clientX;
-  lastPY = e.clientY;
-  camYaw -= dx * 0.005;
-  camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.004, 0.12, 1.25);
-  userOrbitAt = elapsed;
+canvas.addEventListener('pointerup', (e) => {
+  // a tap that did not travel sends the cat; the camera itself never moves
+  if (!started) return;
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) return;
+  tapToPath(e.clientX, e.clientY);
 });
-const endDrag = (e: PointerEvent): void => {
-  // a tap that did not travel is an action press (swat / pounce)
-  if (dragging && Math.hypot(e.clientX - downPX, e.clientY - downPY) < 6) input.queueAction();
-  dragging = false;
-};
-canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', endDrag);
-canvas.addEventListener(
-  'wheel',
-  (e) => {
-    e.preventDefault();
-    camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.002, 3, 6.5);
-  },
-  { passive: false },
-);
 
-function solidAtWorld(x: number, y: number, z: number): boolean {
-  return world.solidAt(Math.floor(x), Math.floor(y), Math.floor(z));
-}
-
-function updateCamera(dt: number): void {
-  if (camOverride !== null) {
-    camera.position.copy(camOverride.pos);
-    camera.lookAt(camOverride.target);
-    return;
-  }
-  // auto-follow behind the cat when it moves and the player has not orbited
-  const hSpeed = Math.hypot(cat.vel.x, cat.vel.z);
-  if (hSpeed > 0.4 && elapsed - userOrbitAt > 2.5) {
-    const target = cat.facing + Math.PI;
-    let d = target - camYaw;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    const max = 1.6 * dt;
-    camYaw += Math.abs(d) <= max ? d : Math.sign(d) * max;
-  }
-
-  const desiredTarget = new THREE.Vector3(cat.pos.x, cat.pos.y + 0.75, cat.pos.z);
-  camTarget.lerp(desiredTarget, 1 - Math.exp(-10 * dt));
-
-  const cp = Math.cos(camPitch);
-  const dirX = Math.sin(camYaw) * cp;
-  const dirZ = Math.cos(camYaw) * cp;
-  const dirY = Math.sin(camPitch);
-
-  // pull the camera in when a wall is between it and the cat
-  let dist = camDist;
-  const step = 0.2;
-  for (let t = camDist; t > 1.2; t -= step) {
-    const px = camTarget.x + dirX * t;
-    const py = camTarget.y + dirY * t;
-    const pz = camTarget.z + dirZ * t;
-    if (solidAtWorld(px, py, pz)) {
-      dist = Math.max(1.2, t - step);
+function tapToPath(cx: number, cy: number): void {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
+  const ndc = new THREE.Vector2(
+    ((cx - rect.left) / rect.width) * 2 - 1,
+    -((cy - rect.top) / rect.height) * 2 + 1,
+  );
+  raycaster.setFromCamera(ndc, camera);
+  // march the ray through the voxel grid: the first solid cell is the tap
+  const o = raycaster.ray.origin;
+  const d = raycaster.ray.direction;
+  let hx = -1;
+  let hy = -1;
+  let hz = -1;
+  for (let t = 0; t < 160; t += 0.05) {
+    const bx = Math.floor(o.x + d.x * t);
+    const by = Math.floor(o.y + d.y * t);
+    const bz = Math.floor(o.z + d.z * t);
+    if (world.solidAt(bx, by, bz)) {
+      hx = bx;
+      hy = by;
+      hz = bz;
       break;
     }
   }
-
-  camPos.set(camTarget.x + dirX * dist, camTarget.y + dirY * dist, camTarget.z + dirZ * dist);
-  camera.position.lerp(camPos, firstFrame ? 1 : 1 - Math.exp(-12 * dt));
-  firstFrame = false;
-  camera.lookAt(camTarget);
+  if (hx < 0) return; // tapped the sky
+  const path = findPath(
+    world,
+    { x: cat.pos.x, y: cat.pos.y, z: cat.pos.z },
+    { x: hx, y: hy + 1, z: hz },
+  );
+  if (path !== null && path.length > 0) cat.setPath(path);
 }
-let firstFrame = true;
 
 // --- overlay ------------------------------------------------------------------------
 const overlay = document.createElement('div');
@@ -266,8 +231,8 @@ overlay.innerHTML = `
       You are the cat. Make a mess on the way.
     </p>
     <p style="margin:0 0 1.2rem;font-size:0.85rem;color:#a99878;line-height:1.6;">
-      WASD / arrows — walk &nbsp;·&nbsp; Space — jump &nbsp;·&nbsp; Shift — sneak<br>
-      drag — look around &nbsp;·&nbsp; scroll — zoom
+      tap the room — send the cat there &nbsp;·&nbsp; WASD — walk<br>
+      Space — jump &nbsp;·&nbsp; E — swat &nbsp;·&nbsp; Shift — sneak &nbsp;·&nbsp; H — sniff
     </p>
     <button id="begin" style="font:inherit;font-weight:700;padding:0.6rem 1.6rem;border-radius:8px;
             border:none;background:#b8232f;color:#f6ecd6;cursor:pointer;">Begin the havoc</button>
@@ -399,7 +364,13 @@ function resize(): void {
   if (w === 0 || h === 0) return;
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  camera.aspect = w / h;
+  const aspect = w / h;
+  // fit the whole cutaway at any aspect: ~37 world units across, ~29 down
+  const halfH = Math.max(14.5, 18.5 / aspect);
+  camera.left = -halfH * aspect;
+  camera.right = halfH * aspect;
+  camera.top = halfH;
+  camera.bottom = -halfH;
   camera.updateProjectionMatrix();
 }
 resize();
@@ -555,7 +526,7 @@ function frame(now: number): void {
     acc += dt;
     let guard = 0;
     while (acc >= STEP && guard < 30) {
-      cat.update(STEP, ci, world, camYaw);
+      cat.update(STEP, ci, world, CAM_YAW);
       if (started && escape.ended === null && input.consumeAction()) doAction();
       acc -= STEP;
       guard++;
@@ -583,8 +554,6 @@ function frame(now: number): void {
     sound.updateMusic(Math.min(2, Math.floor(objects.knocked / 6) + (objects.comboMult > 1 ? 1 : 0)));
     updateHud();
     showEnding();
-
-    updateCamera(dt);
 
     // fireplace flicker
     fireLight.intensity = 30 + Math.sin(elapsed * 13) * 3 + Math.sin(elapsed * 7.3) * 2;
@@ -618,10 +587,16 @@ w.__feline = {
   renderer,
   state: () => cat.state(),
   begin,
-  setView: (p: number[], t: number[]) => {
-    camOverride = { pos: new THREE.Vector3(p[0] as number, p[1] as number, p[2] as number), target: new THREE.Vector3(t[0] as number, t[1] as number, t[2] as number) };
-  },
-  clearView: () => {
-    camOverride = null;
+  /** debug: raw pathfinder for headless route tests */
+  findPath: (from: { x: number; y: number; z: number }, goal: { x: number; y: number; z: number }) =>
+    findPath(world, from, goal),
+  /** world -> client pixels, for headless tap tests */
+  w2s: (x: number, y: number, z: number): { x: number; y: number } => {
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: r.left + ((v.x + 1) / 2) * r.width,
+      y: r.top + ((1 - v.y) / 2) * r.height,
+    };
   },
 };
