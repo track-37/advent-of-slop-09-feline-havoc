@@ -19,6 +19,8 @@ export interface Toppler {
   angle: number;
   vel: number;
   light: THREE.PointLight | null;
+  /** book pile: individual volumes that scatter on the knock */
+  parts: Array<{ mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; rest: boolean }>;
 }
 
 export interface Ornament {
@@ -151,19 +153,20 @@ export class Objects {
     );
     lampBase.position.y = 0.035;
     const lampPole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.03, 0.035, 1.7, 8),
+      new THREE.CylinderGeometry(0.035, 0.04, 1.7, 8),
       new THREE.MeshLambertMaterial({ color: 0x6e5a3a }),
     );
     lampPole.position.y = 0.9;
+    // a large white shroud, so the lamp reads against the log wall
     const lampShade = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.3, 0.36, 12, 1, true),
-      new THREE.MeshLambertMaterial({ color: 0xf0c878, emissive: 0x8a5c18, side: THREE.DoubleSide }),
+      new THREE.CylinderGeometry(0.3, 0.55, 0.5, 12, 1, true),
+      new THREE.MeshLambertMaterial({ color: 0xf2ede2, emissive: 0x8a7a58, side: THREE.DoubleSide }),
     );
     lampShade.position.y = 1.85;
-    const lampLight = new THREE.PointLight(0xffc080, 10, 7, 2);
+    const lampLight = new THREE.PointLight(0xffe0b0, 12, 8, 2);
     lampLight.position.y = 1.8;
     lamp.add(lampBase, lampPole, lampShade, lampLight);
-    lamp.position.set(20.5, 1, 16.5);
+    lamp.position.set(1.5, 1, 1.5); // the corner with the bookcase
     shadow(lamp);
     this.group.add(lamp);
     this.topplers.push({
@@ -175,6 +178,7 @@ export class Objects {
       angle: 0,
       vel: 0,
       light: lampLight,
+      parts: [],
     });
 
     const books = new THREE.Group();
@@ -188,7 +192,7 @@ export class Objects {
       m.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.18;
       books.add(m);
     }
-    books.position.set(5, 1, 2.5);
+    books.position.set(11.5, 3, 8.5); // on the coffee table
     shadow(books);
     this.group.add(books);
     this.topplers.push({
@@ -200,6 +204,7 @@ export class Objects {
       angle: 0,
       vel: 0,
       light: null,
+      parts: [],
     });
 
     const plant = new THREE.Group();
@@ -221,6 +226,7 @@ export class Objects {
     }
     plant.add(pot, soil);
     plant.position.set(8, 1, 2);
+    plant.scale.setScalar(2); // doubled, per playtest: it read as a pebble
     shadow(plant);
     this.group.add(plant);
     this.topplers.push({
@@ -232,14 +238,37 @@ export class Objects {
       angle: 0,
       vel: 0,
       light: null,
+      parts: [],
     });
   }
 
   /** A prop falls away from the room's centre (into the open floor, never
-   *  through a stub wall); it scores on the knock. */
+   *  through a stub wall); it scores on the knock. The book pile instead
+   *  scatters: each volume is reparented to the scene and flies. */
   knockToppler(t: Toppler): void {
     if (t.state !== 'standing') return;
     t.state = 'toppling';
+    this.score += t.points;
+    this.events.push('knock:wood');
+    if (t.kind === 'books') {
+      for (const child of [...t.group.children]) {
+        const mesh = child as THREE.Mesh;
+        this.group.attach(mesh); // keep the world transform, move to scene level
+        const away = mesh.position.clone().sub(t.group.position);
+        away.y = 0;
+        if (away.lengthSq() < 0.001) away.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+        away.normalize();
+        const r = Math.random();
+        t.parts.push({
+          mesh,
+          vel: new THREE.Vector3(away.x * (1.6 + r), 2.2 + r * 1.4, away.z * (1.6 + r)),
+          spin: new THREE.Vector3((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10),
+          rest: false,
+        });
+      }
+      t.group.visible = false;
+      return;
+    }
     t.vel = 0.6;
     const p = t.group.position;
     let fx = 12 - p.x;
@@ -248,8 +277,6 @@ export class Objects {
     fx /= len;
     fz /= len;
     t.axis.set(fz, 0, -fx); // up x fall direction
-    this.score += t.points;
-    this.events.push('knock:wood');
   }
 
   /** Head position used for reach and mid-air swats. */
@@ -330,6 +357,39 @@ export class Objects {
     // toppled props: accelerate onto their side, then lie still
     for (const t of this.topplers) {
       if (t.state !== 'toppling') continue;
+      if (t.parts.length > 0) {
+        // scattered volumes: ballistic, bounce, then rest on the floor
+        let settled = true;
+        for (const part of t.parts) {
+          if (part.rest) continue;
+          settled = false;
+          part.vel.y -= 18 * dt;
+          part.mesh.position.addScaledVector(part.vel, dt);
+          part.mesh.rotation.x += part.spin.x * dt;
+          part.mesh.rotation.y += part.spin.y * dt;
+          part.mesh.rotation.z += part.spin.z * dt;
+          const restY = 1.05;
+          if (part.mesh.position.y <= restY) {
+            part.mesh.position.y = restY;
+            if (Math.abs(part.vel.y) > 1.2) {
+              part.vel.y = -part.vel.y * 0.35;
+              part.vel.x *= 0.6;
+              part.vel.z *= 0.6;
+              part.spin.multiplyScalar(0.5);
+            } else {
+              part.rest = true;
+              part.vel.set(0, 0, 0);
+            }
+          }
+          part.mesh.position.x = THREE.MathUtils.clamp(part.mesh.position.x, 1.2, 29.8);
+          part.mesh.position.z = THREE.MathUtils.clamp(part.mesh.position.z, 1.2, 16.8);
+        }
+        if (settled) {
+          t.state = 'down';
+          this.events.push('thudBig');
+        }
+        continue;
+      }
       t.vel += 9 * dt;
       t.angle += t.vel * dt;
       const flat = Math.PI / 2 - 0.06;
