@@ -7,6 +7,19 @@ import * as THREE from 'three';
 
 export type OrnamentKind = 'glass' | 'wood' | 'gold';
 export type OrnamentState = 'hung' | 'wobble' | 'falling' | 'rest' | 'shattered' | 'carried';
+export type TopplerKind = 'lamp' | 'books' | 'plant';
+
+export interface Toppler {
+  kind: TopplerKind;
+  group: THREE.Group;
+  points: number;
+  state: 'standing' | 'toppling' | 'down';
+  /** horizontal axis the pile falls around: up x fall-direction */
+  axis: THREE.Vector3;
+  angle: number;
+  vel: number;
+  light: THREE.PointLight | null;
+}
 
 export interface Ornament {
   mesh: THREE.Mesh;
@@ -58,6 +71,7 @@ const POINTS: Record<OrnamentKind, number> = { glass: 15, wood: 5, gold: 25 };
 export class Objects {
   readonly group = new THREE.Group();
   readonly ornaments: Ornament[] = [];
+  readonly topplers: Toppler[] = [];
   private readonly shards: Shard[] = [];
   private readonly shardMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   private readonly capMat = new THREE.MeshLambertMaterial({ color: 0xb8963a });
@@ -117,6 +131,125 @@ export class Objects {
         wobbles: 0,
       });
     }
+    this.buildTopplers();
+  }
+
+  /** Three props that score nothing until they fall over: a tall lamp in the
+   *  south-east corner (its light dies with it), a pile of books by the
+   *  bookshelf, and a potted plant under the window. */
+  private buildTopplers(): void {
+    const shadow = (g: THREE.Group): void => {
+      g.traverse((o) => {
+        o.castShadow = true;
+      });
+    };
+
+    const lamp = new THREE.Group();
+    const lampBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.28, 0.07, 10),
+      new THREE.MeshLambertMaterial({ color: 0x4a3626 }),
+    );
+    lampBase.position.y = 0.035;
+    const lampPole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.035, 1.7, 8),
+      new THREE.MeshLambertMaterial({ color: 0x6e5a3a }),
+    );
+    lampPole.position.y = 0.9;
+    const lampShade = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.3, 0.36, 12, 1, true),
+      new THREE.MeshLambertMaterial({ color: 0xf0c878, emissive: 0x8a5c18, side: THREE.DoubleSide }),
+    );
+    lampShade.position.y = 1.85;
+    const lampLight = new THREE.PointLight(0xffc080, 10, 7, 2);
+    lampLight.position.y = 1.8;
+    lamp.add(lampBase, lampPole, lampShade, lampLight);
+    lamp.position.set(20.5, 1, 16.5);
+    shadow(lamp);
+    this.group.add(lamp);
+    this.topplers.push({
+      kind: 'lamp',
+      group: lamp,
+      points: 20,
+      state: 'standing',
+      axis: new THREE.Vector3(1, 0, 0),
+      angle: 0,
+      vel: 0,
+      light: lampLight,
+    });
+
+    const books = new THREE.Group();
+    const bookCols = [0xb0413e, 0x3f6b4a, 0xc2953c, 0x3f5a7d, 0x8e3330];
+    for (let i = 0; i < 5; i++) {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(0.52 - i * 0.03, 0.09, 0.38 - i * 0.02),
+        new THREE.MeshLambertMaterial({ color: bookCols[i % 5] as number }),
+      );
+      m.position.y = 0.045 + i * 0.09;
+      m.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.18;
+      books.add(m);
+    }
+    books.position.set(5, 1, 2.5);
+    shadow(books);
+    this.group.add(books);
+    this.topplers.push({
+      kind: 'books',
+      group: books,
+      points: 10,
+      state: 'standing',
+      axis: new THREE.Vector3(1, 0, 0),
+      angle: 0,
+      vel: 0,
+      light: null,
+    });
+
+    const plant = new THREE.Group();
+    const pot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.12, 0.28, 10),
+      new THREE.MeshLambertMaterial({ color: 0xb0563a }),
+    );
+    pot.position.y = 0.14;
+    const soil = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, 0.04, 10),
+      new THREE.MeshLambertMaterial({ color: 0x3a2a1a }),
+    );
+    soil.position.y = 0.28;
+    const leafMat = new THREE.MeshLambertMaterial({ color: 0x2e6b34 });
+    for (const [lx, ly, lz, r] of [[0, 0.62, 0, 0.26], [0.14, 0.5, 0.08, 0.16], [-0.12, 0.52, -0.06, 0.15]] as const) {
+      const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leafMat);
+      leaf.position.set(lx, ly, lz);
+      plant.add(leaf);
+    }
+    plant.add(pot, soil);
+    plant.position.set(8, 1, 2);
+    shadow(plant);
+    this.group.add(plant);
+    this.topplers.push({
+      kind: 'plant',
+      group: plant,
+      points: 15,
+      state: 'standing',
+      axis: new THREE.Vector3(1, 0, 0),
+      angle: 0,
+      vel: 0,
+      light: null,
+    });
+  }
+
+  /** A prop falls away from the room's centre (into the open floor, never
+   *  through a stub wall); it scores on the knock. */
+  knockToppler(t: Toppler): void {
+    if (t.state !== 'standing') return;
+    t.state = 'toppling';
+    t.vel = 0.6;
+    const p = t.group.position;
+    let fx = 12 - p.x;
+    let fz = 9 - p.z;
+    const len = Math.hypot(fx, fz) || 1;
+    fx /= len;
+    fz /= len;
+    t.axis.set(fz, 0, -fx); // up x fall direction
+    this.score += t.points;
+    this.events.push('knock:wood');
   }
 
   /** Head position used for reach and mid-air swats. */
@@ -193,6 +326,20 @@ export class Objects {
     if (this.comboT > 0) {
       this.comboT -= dt;
       if (this.comboT <= 0) this.comboMult = 1;
+    }
+    // toppled props: accelerate onto their side, then lie still
+    for (const t of this.topplers) {
+      if (t.state !== 'toppling') continue;
+      t.vel += 9 * dt;
+      t.angle += t.vel * dt;
+      const flat = Math.PI / 2 - 0.06;
+      if (t.angle >= flat) {
+        t.angle = flat;
+        t.state = 'down';
+        if (t.light !== null) t.light.intensity = 0;
+        this.events.push('thudBig');
+      }
+      t.group.quaternion.setFromAxisAngle(t.axis, t.angle);
     }
     // ornaments
     for (const o of this.ornaments) {

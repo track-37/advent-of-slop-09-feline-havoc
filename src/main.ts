@@ -13,7 +13,7 @@ import { Escape } from './escape';
 import { Sound } from './audio';
 import { VoxelWorld } from './world';
 import { findPath, standY } from './path';
-import type { Ornament } from './objects';
+import type { Ornament, Toppler } from './objects';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -291,6 +291,7 @@ canvas.addEventListener(
 type Pending =
   | { kind: 'orn'; o: Ornament; spot: THREE.Vector3; holdT: number }
   | { kind: 'pickup'; o: Ornament; spot: THREE.Vector3 }
+  | { kind: 'topple'; t: Toppler; spot: THREE.Vector3 }
   | { kind: 'bar'; spot: THREE.Vector3; jumpArmed: boolean }
   | { kind: 'stash'; spot: THREE.Vector3 };
 let pending: Pending | null = null;
@@ -344,6 +345,9 @@ function tapToPath(cx: number, cy: number): void {
   for (const o of objects.ornaments) {
     if (o.state === 'hung' || o.state === 'wobble' || o.state === 'rest') targets.push(o.mesh);
   }
+  for (const t of objects.topplers) {
+    if (t.state === 'standing') targets.push(t.group);
+  }
   for (const hit of raycaster.intersectObjects(targets, true)) {
     const o = hit.object;
     if (o === escape.bar) {
@@ -394,6 +398,18 @@ function tapToPath(cx: number, cy: number): void {
             orn.state === 'rest'
               ? { kind: 'pickup', o: orn, spot: new THREE.Vector3(sp.col[0] + 0.5, sp.y, sp.col[1] + 0.5) }
               : { kind: 'orn', o: orn, spot: new THREE.Vector3(sp.col[0] + 0.5, sp.y, sp.col[1] + 0.5), holdT: 0 };
+        }
+      }
+      return;
+    }
+    const top = objects.topplers.find((q) => q.group === o || isDesc(o, q.group));
+    if (top !== undefined && top.state === 'standing') {
+      const sp = standSpotNear(top.group.position.x, top.group.position.z, 1.2);
+      if (sp !== null) {
+        const path = findPath(world, from, { x: sp.col[0], y: sp.y, z: sp.col[1] });
+        if (path !== null && path.length > 0) {
+          cat.setPath(path);
+          pending = { kind: 'topple', t: top, spot: new THREE.Vector3(sp.col[0] + 0.5, sp.y, sp.col[1] + 0.5) };
         }
       }
       return;
@@ -455,6 +471,17 @@ function runPending(p: Pending, dt: number): void {
     o.state = 'carried';
     escape.carried = { mesh: o.mesh, points: o.points, name: o.kind };
     sound.purr();
+    pending = null;
+    return;
+  }
+  if (p.kind === 'topple') {
+    const t = p.t;
+    if (t.state !== 'standing') {
+      pending = null;
+      return;
+    }
+    cat.facing = Math.atan2(t.group.position.x - cat.pos.x, t.group.position.z - cat.pos.z);
+    objects.knockToppler(t);
     pending = null;
     return;
   }
