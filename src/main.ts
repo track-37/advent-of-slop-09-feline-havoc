@@ -20,7 +20,7 @@ if (app === null) throw new Error('Missing #app in index.html');
 
 // --- renderer / scene -------------------------------------------------------
 const container = document.createElement('div');
-container.style.cssText = 'position:fixed;inset:0;overflow:hidden;background:#14101c;';
+container.style.cssText = 'position:fixed;inset:0;overflow:hidden;background:#000;';
 app.appendChild(container);
 
 const canvas = document.createElement('canvas');
@@ -36,23 +36,74 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9db2cf); // soft sky around the dollhouse
+scene.background = new THREE.Color(0x000000); // pure black void around the dollhouse
 
-// Fixed isometric: the room IS the frame. Orthographic, from the south-east,
-// no orbit, no follow — tap to send the cat.
+// Fixed orientation: 45° yaw, ~37° elevation — the dollhouse corner view.
+// Dragging pans the camera along its own screen axes (clamped); wheel or a
+// two-finger pinch zooms the orthographic frustum.
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 250);
 const CAM_TARGET = new THREE.Vector3(15.5, 2.2, 8.5);
 const CAM_YAW = Math.PI / 4; // screen-relative WASD maps to this fixed view
+const CAM_R = new THREE.Vector3(0.7071, 0, -0.7071); // screen right
+const CAM_U = new THREE.Vector3(-0.4255, 0.7986, -0.4255); // screen up
+const CAM_BASE = CAM_TARGET.clone();
 {
-  // 45° yaw, ~37° elevation: the classic dollhouse corner view
   const el = (37 * Math.PI) / 180;
   const off = new THREE.Vector3(
     Math.cos(el) * 0.7071,
     Math.sin(el),
     Math.cos(el) * 0.7071,
   ).multiplyScalar(70);
-  camera.position.copy(CAM_TARGET).add(off);
+  CAM_BASE.add(off);
+  camera.position.copy(CAM_BASE);
   camera.lookAt(CAM_TARGET);
+}
+let zoom = 1;
+let panX = 0;
+let panY = 0;
+let halfW = 18;
+let halfH = 14.5;
+
+/** The view centre never travels past the room's screen extent plus a
+ *  small margin, so the cutaway can be explored but never lost. */
+function clampPan(): void {
+  const mx = Math.max(0, halfW - 17) + 3;
+  const my = Math.max(0, halfH - 13.8) + 3;
+  panX = THREE.MathUtils.clamp(panX, -mx, mx);
+  panY = THREE.MathUtils.clamp(panY, -my, my);
+}
+
+function applyCamera(): void {
+  camera.position.copy(CAM_BASE).addScaledVector(CAM_R, panX).addScaledVector(CAM_U, panY);
+}
+
+function updateView(): void {
+  const w = container.clientWidth;
+  const h = container.clientHeight;
+  if (w === 0 || h === 0) return;
+  const aspect = w / h;
+  halfH = Math.max(14.5, 18.5 / aspect) / zoom;
+  halfW = halfH * aspect;
+  clampPan();
+  camera.left = -halfW;
+  camera.right = halfW;
+  camera.top = halfH;
+  camera.bottom = -halfH;
+  camera.updateProjectionMatrix();
+  applyCamera();
+}
+
+function panBy(dx: number, dy: number): void {
+  const wpp = (2 * halfH) / Math.max(1, canvas.clientHeight);
+  panX -= dx * wpp;
+  panY += dy * wpp;
+  clampPan();
+  applyCamera();
+}
+
+function setZoom(z: number): void {
+  zoom = THREE.MathUtils.clamp(z, 1, 2.5);
+  updateView();
 }
 
 // --- world -------------------------------------------------------------------
@@ -176,16 +227,64 @@ input.attach();
 const raycaster = new THREE.Raycaster();
 let downX = 0;
 let downY = 0;
+const activePointers = new Map<number, { x: number; y: number }>();
+let pinchDist = 0;
+let multiTouch = false;
+const twoPointers = (): { ax: number; ay: number; bx: number; by: number } | null => {
+  const v = [...activePointers.values()];
+  const a = v[0];
+  const b = v[1];
+  if (a === undefined || b === undefined) return null;
+  return { ax: a.x, ay: a.y, bx: b.x, by: b.y };
+};
 canvas.addEventListener('pointerdown', (e) => {
-  downX = e.clientX;
-  downY = e.clientY;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 1) {
+    downX = e.clientX;
+    downY = e.clientY;
+    multiTouch = false;
+  } else if (activePointers.size === 2) {
+    multiTouch = true;
+    const t = twoPointers();
+    if (t !== null) pinchDist = Math.hypot(t.ax - t.bx, t.ay - t.by);
+  }
 });
-canvas.addEventListener('pointerup', (e) => {
-  // a tap that did not travel sends the cat; the camera itself never moves
-  if (!started) return;
+canvas.addEventListener('pointermove', (e) => {
+  const prev = activePointers.get(e.pointerId);
+  if (prev === undefined) return;
+  const dx = e.clientX - prev.x;
+  const dy = e.clientY - prev.y;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 1) {
+    panBy(dx, dy); // drag to pan; a tap never travels this far
+  } else if (activePointers.size === 2) {
+    const t = twoPointers();
+    if (t !== null) {
+      const d = Math.hypot(t.ax - t.bx, t.ay - t.by);
+      if (pinchDist > 0 && d > 0) setZoom((zoom * d) / pinchDist);
+      pinchDist = d;
+    }
+  }
+});
+const endPointer = (e: PointerEvent): void => {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) pinchDist = 0;
+  if (activePointers.size > 0) return;
+  // a tap that did not travel sends the cat; a drag or pinch does nothing
+  if (!started || multiTouch) return;
   if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) return;
   tapToPath(e.clientX, e.clientY);
-});
+};
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    setZoom(zoom * Math.exp(-e.deltaY * 0.0012));
+  },
+  { passive: false },
+);
 
 // --- tap-to-act: tapping an object walks the cat over and acts on arrival ----
 type Pending =
@@ -406,8 +505,8 @@ overlay.innerHTML = `
     </p>
     <p style="margin:0 0 1.2rem;font-size:0.85rem;color:#a99878;line-height:1.6;">
       tap anything — the cat walks over and acts: ornaments, the drop bar,<br>
-      the fish, resting baubles, the stash box &nbsp;·&nbsp; WASD / Space / E still work<br>
-      H — sniff for a hint
+      the fish, resting baubles, the stash box &nbsp;·&nbsp; drag — pan · scroll / pinch — zoom<br>
+      WASD / Space / E still work &nbsp;·&nbsp; H — sniff for a hint
     </p>
     <button id="begin" style="font:inherit;font-weight:700;padding:0.6rem 1.6rem;border-radius:8px;
             border:none;background:#b8232f;color:#f6ecd6;cursor:pointer;">Begin the havoc</button>
@@ -539,14 +638,7 @@ function resize(): void {
   if (w === 0 || h === 0) return;
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  const aspect = w / h;
-  // fit the whole cutaway at any aspect: ~37 world units across, ~29 down
-  const halfH = Math.max(14.5, 18.5 / aspect);
-  camera.left = -halfH * aspect;
-  camera.right = halfH * aspect;
-  camera.top = halfH;
-  camera.bottom = -halfH;
-  camera.updateProjectionMatrix();
+  updateView();
 }
 resize();
 new ResizeObserver(resize).observe(container);

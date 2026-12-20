@@ -161,21 +161,22 @@ export function buildDecor(scene: THREE.Scene): THREE.Group {
   rug.receiveShadow = true;
   g.add(rug);
 
-  // snow outside
+  // snow outside: a small patch confined to the window's view cone, so nothing
+  // pokes over the wall silhouette against the pure black backdrop
   const snow = new THREE.Mesh(
-    new THREE.PlaneGeometry(60, 24),
+    new THREE.PlaneGeometry(10, 6),
     new THREE.MeshLambertMaterial({ color: 0xdfe9f2 }),
   );
   snow.rotation.x = -Math.PI / 2;
-  snow.position.set(11, 0.98, -12);
+  snow.position.set(11, 0.98, -3.5);
   snow.receiveShadow = true;
   g.add(snow);
 
-  // a few pines outside the window
+  // a few low pines, also inside the window's view cone
   const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5a3d25 });
   const pineMat = new THREE.MeshLambertMaterial({ color: 0x1d4a28 });
   const snowMat = new THREE.MeshLambertMaterial({ color: 0xeef4f8 });
-  for (const [px, pz, s] of [[-1.5, -4.5, 1.2], [7.5, -6.5, 1.6], [23, -5, 1.3], [16, -8.5, 1.8]] as const) {
+  for (const [px, pz, s] of [[12, -2.5, 1.0], [13.5, -3, 0.9], [14.5, -2, 0.8]] as const) {
     const tree = new THREE.Group();
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.22 * s, 1.2 * s, 6), trunkMat);
     trunk.position.y = 0.6 * s;
