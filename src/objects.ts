@@ -7,7 +7,7 @@ import * as THREE from 'three';
 
 export type OrnamentKind = 'glass' | 'wood' | 'gold';
 export type OrnamentState = 'hung' | 'wobble' | 'falling' | 'rest' | 'shattered' | 'carried';
-export type TopplerKind = 'lamp' | 'books' | 'plant';
+export type TopplerKind = 'lamp' | 'books' | 'plant' | 'blocks';
 
 export interface Toppler {
   kind: TopplerKind;
@@ -240,6 +240,45 @@ export class Objects {
       light: null,
       parts: [],
     });
+
+    // the kids' toy block set, left on the floor east of the rug: a small
+    // tower plus a few loose ones, all scatterable
+    const blocks = new THREE.Group();
+    const blockCols = [0xb0413e, 0x3f5a7d, 0xc2953c, 0x2f6b45, 0xb0413e, 0x3f5a7d];
+    const tower: Array<[number, number, number]> = [
+      [0, 0.09, 0],
+      [0.02, 0.27, -0.01],
+      [-0.01, 0.45, 0.02],
+    ];
+    const loose: Array<[number, number, number]> = [
+      [0.38, 0.09, 0.22],
+      [-0.32, 0.09, -0.26],
+      [0.16, 0.09, -0.42],
+    ];
+    for (let i = 0; i < 6; i++) {
+      const [bx, by, bz] = (i < 3 ? tower : loose)[i - (i < 3 ? 0 : 3)] as [number, number, number];
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.18, 0.18),
+        new THREE.MeshLambertMaterial({ color: blockCols[i] as number }),
+      );
+      m.position.set(bx, by, bz);
+      m.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.2;
+      blocks.add(m);
+    }
+    blocks.position.set(14.5, 1, 11.5);
+    shadow(blocks);
+    this.group.add(blocks);
+    this.topplers.push({
+      kind: 'blocks',
+      group: blocks,
+      points: 5,
+      state: 'standing',
+      axis: new THREE.Vector3(1, 0, 0),
+      angle: 0,
+      vel: 0,
+      light: null,
+      parts: [],
+    });
   }
 
   /** A prop falls away from the room's centre (into the open floor, never
@@ -250,7 +289,7 @@ export class Objects {
     t.state = 'toppling';
     this.score += t.points;
     this.events.push('knock:wood');
-    if (t.kind === 'books') {
+    if (t.kind === 'books' || t.kind === 'blocks') {
       for (const child of [...t.group.children]) {
         const mesh = child as THREE.Mesh;
         this.group.attach(mesh); // keep the world transform, move to scene level
@@ -306,6 +345,16 @@ export class Objects {
       bestD = d;
     }
     return best;
+  }
+
+  /** A tap on a hung ornament goes straight to shards: no wobble, no fall. */
+  smash(o: Ornament): void {
+    if (o.state !== 'hung' && o.state !== 'wobble') return;
+    this.knocked++;
+    this.comboMult = this.comboT > 0 ? Math.min(5, this.comboMult + 1) : 1;
+    this.comboT = 3;
+    this.score += o.points * this.comboMult;
+    this.shatter(o);
   }
 
   /** One action press: swat the target, or null if nothing is in reach. */

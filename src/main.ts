@@ -289,7 +289,7 @@ canvas.addEventListener(
 
 // --- tap-to-act: tapping an object walks the cat over and acts on arrival ----
 type Pending =
-  | { kind: 'orn'; o: Ornament; spot: THREE.Vector3; holdT: number }
+  | { kind: 'orn'; o: Ornament; spot: THREE.Vector3 }
   | { kind: 'pickup'; o: Ornament; spot: THREE.Vector3 }
   | { kind: 'topple'; t: Toppler; spot: THREE.Vector3 }
   | { kind: 'bar'; spot: THREE.Vector3; jumpArmed: boolean }
@@ -397,7 +397,7 @@ function tapToPath(cx: number, cy: number): void {
           pending =
             orn.state === 'rest'
               ? { kind: 'pickup', o: orn, spot: new THREE.Vector3(sp.col[0] + 0.5, sp.y, sp.col[1] + 0.5) }
-              : { kind: 'orn', o: orn, spot: new THREE.Vector3(sp.col[0] + 0.5, sp.y, sp.col[1] + 0.5), holdT: 0 };
+              : { kind: 'orn', o: orn, spot: new THREE.Vector3(sp.col[0] + 0.5, sp.y, sp.col[1] + 0.5) };
         }
       }
       return;
@@ -441,24 +441,16 @@ function tapToPath(cx: number, cy: number): void {
 }
 
 /** Arrived at a tapped object's spot: perform the action it stands for. */
-function runPending(p: Pending, dt: number): void {
+function runPending(p: Pending): void {
   if (p.kind === 'orn') {
     const o = p.o;
-    if (o.state === 'shattered' || o.state === 'falling' || o.state === 'rest') {
+    if (o.state !== 'hung' && o.state !== 'wobble') {
       pending = null;
       return;
     }
     cat.facing = Math.atan2(o.mesh.position.x - cat.pos.x, o.mesh.position.z - cat.pos.z);
-    if (o.state === 'hung') {
-      objects.swat(o, cat.facing); // the test tap: wobble
-      p.holdT = 0.55;
-    } else if (o.state === 'wobble') {
-      p.holdT -= dt;
-      if (p.holdT <= 0) {
-        objects.swat(o, cat.facing); // the second beat: knock
-        pending = null;
-      }
-    }
+    objects.smash(o); // a tap goes straight to shards
+    pending = null;
     return;
   }
   if (p.kind === 'pickup') {
@@ -843,7 +835,7 @@ function frame(now: number): void {
       const spot = pending.spot;
       const d = Math.hypot(cat.pos.x - spot.x, cat.pos.z - spot.z);
       if (cat.path === null) {
-        if (d < 0.5 && Math.abs(cat.pos.y - spot.y) < 0.7) runPending(pending, dt);
+        if (d < 0.5 && Math.abs(cat.pos.y - spot.y) < 0.7) runPending(pending);
         else pending = null; // path abandoned, or the target stopped existing
       }
     }
