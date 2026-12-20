@@ -45,9 +45,10 @@ export function buildCabin(world: VoxelWorld): void {
   box(world, 14, 3, 0, 14, 6, 0, Block.WoodDark);
   box(world, 11, 3, 0, 11, 6, 0, Block.WoodDark);
 
-  // kitchen door in the east stub: a doorway at stub height, dark posts at
-  // the jambs, and the drop bar mounting across the stub top above it
-  box(world, 21, 1, 12, 21, STUB, 14, Block.WoodDark);
+  // kitchen door in the east stub: a painted panel at stub height so the
+  // doorway reads as an object, dark posts at the jambs, and the drop bar
+  // mounting across the stub top above it
+  box(world, 21, 1, 12, 21, STUB, 14, Block.Door);
   box(world, 21, 1, 11, 21, STUB, 11, Block.WoodDark);
   box(world, 21, 1, 15, 21, STUB, 15, Block.WoodDark);
 
@@ -105,8 +106,8 @@ export function buildCabin(world: VoxelWorld): void {
   // kitchen: counter along the east stub, crates to climb it. The crates sit
   // flush against the counter (x 25..26 vs counter x 27..29) so crate-top to
   // counter-top is a one-block step, not a three-block leap over the gap.
-  box(world, 27, 1, 11, 29, 3, 15, Block.Wood);
-  box(world, 25, 1, 12, 26, 2, 13, Block.Wood);
+  box(world, 27, 1, 11, 29, 3, 15, Block.Counter);
+  box(world, 25, 1, 12, 26, 2, 13, Block.Crate);
   box(world, 25, 1, 14, 26, 2, 15, Block.PresentRed);
 }
 

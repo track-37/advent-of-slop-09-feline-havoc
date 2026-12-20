@@ -16,15 +16,15 @@ const STASH = new THREE.Vector3(13.5, 1.0, 2.5);
 
 export class Escape {
   readonly group = new THREE.Group();
-  private readonly bar: THREE.Mesh;
+  readonly bar: THREE.Mesh;
   private readonly barVel = new THREE.Vector3();
   barState: 'pegged' | 'falling' | 'dropped' = 'pegged';
   doorOpen = false;
 
-  private readonly fish: THREE.Group;
+  readonly fish: THREE.Group;
   fishTaken = false;
 
-  private readonly stashBox: THREE.Group;
+  readonly stashBox: THREE.Group;
   private stashCount = 0;
 
   carried: { mesh: THREE.Object3D; points: number; name: string } | null = null;
@@ -37,7 +37,10 @@ export class Escape {
   readonly events: string[] = [];
   /** "cat instinct": seconds of highlight left on the next goal */
   hintT = 0;
+  private t = 0;
   private readonly barMat: THREE.MeshLambertMaterial;
+  private readonly pegMat: THREE.MeshLambertMaterial;
+  private readonly cardMat: THREE.MeshLambertMaterial;
   private readonly fishMats: THREE.MeshLambertMaterial[] = [];
 
   constructor(scene: THREE.Scene) {
@@ -51,6 +54,7 @@ export class Escape {
     this.bar.castShadow = true;
     this.group.add(this.bar);
     const pegMat = new THREE.MeshLambertMaterial({ color: 0xb8963a });
+    this.pegMat = pegMat;
     for (const z of [12.2, 14.8]) {
       const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6), pegMat);
       peg.position.set(20.75, 3.2, z);
@@ -86,7 +90,8 @@ export class Escape {
 
     // cardboard stash box by the sofa
     this.stashBox = new THREE.Group();
-    const cardMat = new THREE.MeshLambertMaterial({ color: 0xb08d57 });
+    const cardMat = new THREE.MeshLambertMaterial({ color: 0xc7a06a });
+    this.cardMat = cardMat;
     const bottom = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 0.9), cardMat);
     bottom.position.y = 0.03;
     this.stashBox.add(bottom);
@@ -112,7 +117,7 @@ export class Escape {
 
   /** Is the bar within a cat's reach of the head? */
   barTargetable(head: THREE.Vector3): boolean {
-    return this.barState === 'pegged' && this.bar.position.distanceTo(head) < 1.0;
+    return this.barState === 'pegged' && this.bar.position.distanceTo(head) < 1.25;
   }
 
   swatBar(facing: number): void {
@@ -169,10 +174,30 @@ export class Escape {
   }
 
   update(dt: number, cat: Cat, world: VoxelWorld, started: boolean): void {
+    this.t += dt;
+    // objective readability: a slow idle pulse on what matters (the bar and
+    // its pegs while they stand, the fish, the stash while carrying), with the
+    // hint glow overriding it while it lasts
     if (this.hintT > 0) {
       this.setGoalGlow(true);
       this.hintT -= dt;
       if (this.hintT <= 0) this.setGoalGlow(false);
+    } else {
+      const k = 0.1 + 0.1 * (0.5 + 0.5 * Math.sin(this.t * 2.6));
+      if (this.barState === 'pegged') {
+        this.barMat.emissive.setRGB(k * 1.1, k * 0.8, k * 0.25);
+        this.pegMat.emissive.setRGB(k * 0.9, k * 0.7, k * 0.2);
+      } else {
+        this.barMat.emissive.setRGB(0, 0, 0);
+        this.pegMat.emissive.setRGB(0, 0, 0);
+      }
+      if (!this.fishTaken) {
+        for (const m of this.fishMats) m.emissive.setRGB(k * 0.6, k * 0.75, k * 0.85);
+      }
+      if (this.carried !== null) {
+        const k2 = 0.12 + 0.12 * (0.5 + 0.5 * Math.sin(this.t * 4));
+        this.cardMat.emissive.setRGB(k2 * 1.2, k2 * 0.9, k2 * 0.3);
+      }
     }
     if (this.ended !== null) return;
 

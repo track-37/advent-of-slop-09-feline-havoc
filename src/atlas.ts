@@ -245,6 +245,35 @@ const painters: Record<number, (ctx: Ctx, ox: number, oy: number) => void> = {
     hline(ctx, ox, oy, 10, '#c2952a');
     speckle(ctx, ox, oy, 251, '#f0cd6e', 10);
   },
+  // 26: kitchen counter, warm cream tile (reads as kitchen, not furniture)
+  26: (ctx, ox, oy) => {
+    fill(ctx, ox, oy, '#e9d9b8');
+    for (let y = 0; y < TILE_PX; y += 4) hline(ctx, ox, oy, y, '#c8b183');
+    for (let x = 0; x < TILE_PX; x += 4) vline(ctx, ox, oy, x, '#d4c09a');
+    speckle(ctx, ox, oy, 261, '#dcc9a4', 14);
+  },
+  // 27: climbing crate, light pine with corner posts
+  27: (ctx, ox, oy) => {
+    fill(ctx, ox, oy, '#c29559');
+    speckle(ctx, ox, oy, 271, '#b3874c', 18);
+    hline(ctx, ox, oy, 3, '#a5764a');
+    hline(ctx, ox, oy, 12, '#a5764a');
+    vline(ctx, ox, oy, 1, '#8a5a33');
+    vline(ctx, ox, oy, 14, '#8a5a33');
+    hline(ctx, ox, oy, 7, '#b3874c', 2, 14);
+  },
+  // 28: the kitchen door, painted red with panels and a brass knob
+  28: (ctx, ox, oy) => {
+    fill(ctx, ox, oy, '#8e2f33');
+    ctx.fillStyle = '#7c282c';
+    ctx.fillRect(ox + 3, oy + 2, 10, 5);
+    ctx.fillRect(ox + 3, oy + 9, 10, 5);
+    ctx.strokeStyle = '#6b2226';
+    ctx.strokeRect(ox + 3.5, oy + 2.5, 9, 4);
+    ctx.strokeRect(ox + 3.5, oy + 9.5, 9, 4);
+    px(ctx, ox + 12, oy + 8, '#d9a92f');
+    px(ctx, ox + 12, oy + 7, '#f0cd6e');
+  },
 };
 
 function books(ctx: Ctx, ox: number, oy: number, base: string, dark: string, band: string): void {

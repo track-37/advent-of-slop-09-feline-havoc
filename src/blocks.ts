@@ -28,6 +28,9 @@ export const Block = {
   PresentRed: 23,
   PresentGreen: 24,
   Ribbon: 25,
+  Counter: 26, // kitchen counter, pale tile top
+  Crate: 27, // climbing crate, light pine
+  Door: 28, // the kitchen door, painted red
 } as const;
 
 export interface BlockDef {
@@ -70,6 +73,9 @@ export const BLOCKS: Record<number, BlockDef> = {
   [Block.PresentRed]: { name: 'present', tiles: all(23) },
   [Block.PresentGreen]: { name: 'present', tiles: all(24) },
   [Block.Ribbon]: { name: 'ribbon', tiles: all(25) },
+  [Block.Counter]: { name: 'counter', tiles: all(26) },
+  [Block.Crate]: { name: 'crate', tiles: all(27) },
+  [Block.Door]: { name: 'door', tiles: all(28) },
 };
 
 export const isSolid = (id: number): boolean => BLOCKS[id]?.solid !== false;

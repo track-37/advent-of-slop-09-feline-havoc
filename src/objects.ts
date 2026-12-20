@@ -131,7 +131,7 @@ export class Objects {
     const fx = Math.sin(facing);
     const fz = Math.cos(facing);
     let best: Ornament | null = null;
-    let bestD = 1.05;
+    let bestD = 1.15;
     for (const o of this.ornaments) {
       if (o.state !== 'hung' && o.state !== 'wobble') continue;
       const d = o.mesh.position.distanceTo(head);

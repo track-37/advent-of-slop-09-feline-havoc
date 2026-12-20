@@ -12,7 +12,8 @@ import { Objects } from './objects';
 import { Escape } from './escape';
 import { Sound } from './audio';
 import { VoxelWorld } from './world';
-import { findPath } from './path';
+import { findPath, standY } from './path';
+import type { Ornament } from './objects';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -148,12 +149,17 @@ const fireLight = new THREE.PointLight(0xff8a3a, 30, 10, 2);
 fireLight.position.set(2.6, 1.6, 9.5);
 scene.add(fireLight);
 
-const lampLight = new THREE.PointLight(0xffb066, 90, 18, 2);
-lampLight.position.set(11, 5.5, 8.5);
+const lampLight = new THREE.PointLight(0xffb066, 100, 20, 2);
+lampLight.position.set(13, 5.5, 9);
 scene.add(lampLight);
 
+// the doorway stub gets its own light so the bar and pegs read as the lock
+const doorLight = new THREE.PointLight(0xffc080, 26, 11, 2);
+doorLight.position.set(19.5, 4.2, 13.5);
+scene.add(doorLight);
+
 // the kitchen gets its own pendant so the fish is visible from the doorway
-const kitchenLight = new THREE.PointLight(0xffc080, 36, 13, 2);
+const kitchenLight = new THREE.PointLight(0xffc080, 55, 14, 2);
 kitchenLight.position.set(26, 4.5, 13.5);
 scene.add(kitchenLight);
 
@@ -181,6 +187,44 @@ canvas.addEventListener('pointerup', (e) => {
   tapToPath(e.clientX, e.clientY);
 });
 
+// --- tap-to-act: tapping an object walks the cat over and acts on arrival ----
+type Pending =
+  | { kind: 'orn'; o: Ornament; spot: THREE.Vector3; holdT: number }
+  | { kind: 'pickup'; o: Ornament; spot: THREE.Vector3 }
+  | { kind: 'bar'; spot: THREE.Vector3; jumpArmed: boolean }
+  | { kind: 'stash'; spot: THREE.Vector3 };
+let pending: Pending | null = null;
+
+const isDesc = (o: THREE.Object3D, root: THREE.Object3D): boolean => {
+  let p: THREE.Object3D | null = o;
+  while (p !== null) {
+    if (p === root) return true;
+    p = p.parent;
+  }
+  return false;
+};
+
+/** standable column within one tile of (x,z), preferring a height that puts
+ *  the cat's head near the ornament's height */
+function standSpotNear(
+  x: number,
+  z: number,
+  nearY: number,
+): { col: [number, number]; y: number; score: number } | null {
+  const cx = Math.floor(x);
+  const cz = Math.floor(z);
+  let best: { col: [number, number]; y: number; score: number } | null = null;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const y = standY(world, cx + dx, cz + dz);
+      if (y <= 0) continue;
+      const score = Math.abs(y - (nearY - 1.2)) + Math.hypot(dx, dz) * 0.3;
+      if (best === null || score < best.score) best = { col: [cx + dx, cz + dz], y, score };
+    }
+  }
+  return best;
+}
+
 function tapToPath(cx: number, cy: number): void {
   const rect = canvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return;
@@ -189,16 +233,85 @@ function tapToPath(cx: number, cy: number): void {
     -((cy - rect.top) / rect.height) * 2 + 1,
   );
   raycaster.setFromCamera(ndc, camera);
+  pending = null;
+  const from = { x: cat.pos.x, y: cat.pos.y, z: cat.pos.z };
+
+  // interactive meshes first: the bar, the fish, the stash, the ornaments
+  const targets: THREE.Object3D[] = [];
+  if (escape.barState === 'pegged') targets.push(escape.bar);
+  if (!escape.fishTaken) targets.push(escape.fish);
+  targets.push(escape.stashBox);
+  for (const o of objects.ornaments) {
+    if (o.state === 'hung' || o.state === 'wobble' || o.state === 'rest') targets.push(o.mesh);
+  }
+  for (const hit of raycaster.intersectObjects(targets, true)) {
+    const o = hit.object;
+    if (o === escape.bar) {
+      // the cat-tree platform edge is exactly bar height: no timing needed;
+      // if that is out of reach, fall back to a jump-swat on the floor
+      let path = findPath(world, from, { x: 19, y: 3, z: 13 });
+      let spot = new THREE.Vector3(19.5, 3, 13.5);
+      if (path === null || path.length === 0) {
+        path = findPath(world, from, { x: 20, y: 1, z: 13 });
+        spot = new THREE.Vector3(20.5, 1, 13.5);
+      }
+      if (path !== null && path.length > 0) {
+        cat.setPath(path);
+        pending = { kind: 'bar', spot, jumpArmed: false };
+      }
+      return;
+    }
+    if (isDesc(o, escape.fish)) {
+      let path = findPath(world, from, { x: 28, y: 4, z: 13 });
+      if (path === null || path.length === 0) {
+        // door still shut: walk the cat to the doorway so the lock is visible
+        path = findPath(world, from, { x: 20, y: 1, z: 13 });
+      }
+      if (path !== null && path.length > 0) cat.setPath(path);
+      return;
+    }
+    if (isDesc(o, escape.stashBox)) {
+      for (const [sx, sz] of [[13, 2], [14, 2], [13, 3], [14, 3], [12, 2], [14, 4]] as const) {
+        const y = standY(world, sx, sz);
+        if (y <= 0) continue;
+        const path = findPath(world, from, { x: sx, y, z: sz });
+        if (path !== null && path.length > 0) {
+          cat.setPath(path);
+          pending = { kind: 'stash', spot: new THREE.Vector3(sx + 0.5, y, sz + 0.5) };
+          return;
+        }
+      }
+      return;
+    }
+    const orn = objects.ornaments.find((q) => q.mesh === o || q.mesh === o.parent);
+    if (orn !== undefined && (orn.state === 'hung' || orn.state === 'wobble' || orn.state === 'rest')) {
+      const sp = standSpotNear(orn.mesh.position.x, orn.mesh.position.z, orn.mesh.position.y);
+      if (sp !== null) {
+        const path = findPath(world, from, { x: sp.col[0], y: sp.y, z: sp.col[1] });
+        if (path !== null && path.length > 0) {
+          cat.setPath(path);
+          pending =
+            orn.state === 'rest'
+              ? { kind: 'pickup', o: orn, spot: new THREE.Vector3(sp.col[0] + 0.5, sp.y, sp.col[1] + 0.5) }
+              : { kind: 'orn', o: orn, spot: new THREE.Vector3(sp.col[0] + 0.5, sp.y, sp.col[1] + 0.5), holdT: 0 };
+        }
+      }
+      return;
+    }
+    // first hit is not interactive: fall through and walk to it
+    break;
+  }
+
   // march the ray through the voxel grid: the first solid cell is the tap
-  const o = raycaster.ray.origin;
-  const d = raycaster.ray.direction;
+  const ro = raycaster.ray.origin;
+  const rd = raycaster.ray.direction;
   let hx = -1;
   let hy = -1;
   let hz = -1;
   for (let t = 0; t < 160; t += 0.05) {
-    const bx = Math.floor(o.x + d.x * t);
-    const by = Math.floor(o.y + d.y * t);
-    const bz = Math.floor(o.z + d.z * t);
+    const bx = Math.floor(ro.x + rd.x * t);
+    const by = Math.floor(ro.y + rd.y * t);
+    const bz = Math.floor(ro.z + rd.z * t);
     if (world.solidAt(bx, by, bz)) {
       hx = bx;
       hy = by;
@@ -207,12 +320,73 @@ function tapToPath(cx: number, cy: number): void {
     }
   }
   if (hx < 0) return; // tapped the sky
-  const path = findPath(
-    world,
-    { x: cat.pos.x, y: cat.pos.y, z: cat.pos.z },
-    { x: hx, y: hy + 1, z: hz },
-  );
+  const path = findPath(world, from, { x: hx, y: hy + 1, z: hz });
   if (path !== null && path.length > 0) cat.setPath(path);
+}
+
+/** Arrived at a tapped object's spot: perform the action it stands for. */
+function runPending(p: Pending, dt: number): void {
+  if (p.kind === 'orn') {
+    const o = p.o;
+    if (o.state === 'shattered' || o.state === 'falling' || o.state === 'rest') {
+      pending = null;
+      return;
+    }
+    cat.facing = Math.atan2(o.mesh.position.x - cat.pos.x, o.mesh.position.z - cat.pos.z);
+    if (o.state === 'hung') {
+      objects.swat(o, cat.facing); // the test tap: wobble
+      p.holdT = 0.55;
+    } else if (o.state === 'wobble') {
+      p.holdT -= dt;
+      if (p.holdT <= 0) {
+        objects.swat(o, cat.facing); // the second beat: knock
+        pending = null;
+      }
+    }
+    return;
+  }
+  if (p.kind === 'pickup') {
+    const o = p.o;
+    if (o.state !== 'rest' || escape.carried !== null) {
+      pending = null;
+      return;
+    }
+    cat.facing = Math.atan2(o.mesh.position.x - cat.pos.x, o.mesh.position.z - cat.pos.z);
+    o.state = 'carried';
+    escape.carried = { mesh: o.mesh, points: o.points, name: o.kind };
+    sound.purr();
+    pending = null;
+    return;
+  }
+  if (p.kind === 'bar') {
+    if (escape.barState !== 'pegged') {
+      pending = null;
+      return;
+    }
+    cat.facing = Math.PI / 2; // face the stub
+    if (cat.pos.y < 2.5) {
+      // floor spot: jump, then swat at the top of the arc
+      if (!p.jumpArmed && cat.grounded) {
+        p.jumpArmed = true;
+        input.queueJump();
+      }
+      if (p.jumpArmed && !cat.grounded && cat.pos.y > 2.4) {
+        escape.swatBar(cat.facing);
+        pending = null;
+      }
+    } else if (escape.barTargetable(objects.headPos(cat.pos, cat.facing, new THREE.Vector3()))) {
+      escape.swatBar(cat.facing);
+      pending = null;
+    }
+    return;
+  }
+  // stash
+  if (escape.carried === null) {
+    pending = null;
+    return;
+  }
+  if (escape.carryAction(cat) === 'stashed') sound.purr();
+  pending = null;
 }
 
 // --- overlay ------------------------------------------------------------------------
@@ -231,8 +405,9 @@ overlay.innerHTML = `
       You are the cat. Make a mess on the way.
     </p>
     <p style="margin:0 0 1.2rem;font-size:0.85rem;color:#a99878;line-height:1.6;">
-      tap the room — send the cat there &nbsp;·&nbsp; WASD — walk<br>
-      Space — jump &nbsp;·&nbsp; E — swat &nbsp;·&nbsp; Shift — sneak &nbsp;·&nbsp; H — sniff
+      tap anything — the cat walks over and acts: ornaments, the drop bar,<br>
+      the fish, resting baubles, the stash box &nbsp;·&nbsp; WASD / Space / E still work<br>
+      H — sniff for a hint
     </p>
     <button id="begin" style="font:inherit;font-weight:700;padding:0.6rem 1.6rem;border-radius:8px;
             border:none;background:#b8232f;color:#f6ecd6;cursor:pointer;">Begin the havoc</button>
@@ -520,6 +695,10 @@ function frame(now: number): void {
     if (dt > 0.25) dt = 0.25;
     elapsed += dt;
 
+    if (started) {
+      const ax = input.axes();
+      if (Math.hypot(ax.x, ax.z) > 0.05) pending = null; // the player takes over
+    }
     const ci: CatInput = started
       ? { ...input.axes(), jump: input.consumeJump(), sneak: input.sneak }
       : { x: 0, z: 0, jump: false, sneak: false };
@@ -539,6 +718,15 @@ function frame(now: number): void {
     objects.setTargetHighlight(target);
     if (cat.pounceT > 0) objects.midAirBat(cat.pos, cat.facing);
     objects.update(dt);
+    // tap-to-act: once the cat arrives at the spot a tap named, act on it
+    if (pending !== null && started && escape.ended === null) {
+      const spot = pending.spot;
+      const d = Math.hypot(cat.pos.x - spot.x, cat.pos.z - spot.z);
+      if (cat.path === null) {
+        if (d < 0.5 && Math.abs(cat.pos.y - spot.y) < 0.7) runPending(pending, dt);
+        else pending = null; // path abandoned, or the target stopped existing
+      }
+    }
     if (started && escape.ended === null && input.consumeHint()) {
       escape.hint();
       escape.bonus -= 10; // instinct is not free
