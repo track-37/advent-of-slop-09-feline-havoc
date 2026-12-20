@@ -64,11 +64,12 @@ let panY = 0;
 let halfW = 18;
 let halfH = 14.5;
 
-/** The view centre never travels past the room's screen extent plus a
- *  small margin, so the cutaway can be explored but never lost. */
+/** The view centre may travel across the whole cutaway footprint at any zoom,
+ *  so every corner stays reachable when zoomed in; with no margin the limit
+ *  still keeps half the room on screen, so the void never takes the frame. */
 function clampPan(): void {
-  const mx = Math.max(0, halfW - 17) + 3;
-  const my = Math.max(0, halfH - 13.8) + 3;
+  const mx = 17;
+  const my = 13.8;
   panX = THREE.MathUtils.clamp(panX, -mx, mx);
   panY = THREE.MathUtils.clamp(panY, -my, my);
 }
